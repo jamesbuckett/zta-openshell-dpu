@@ -1,0 +1,2236 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Containing Rogue AI Agents: How NVIDIA OpenShell and BlueField DPUs Enforce a Hardware Kill Switch</title>
+  <meta name="description" content="An explainer for infrastructure engineers, hosting operators and security architects: how NVIDIA OpenShell contains AI agents in software, and how BlueField-4 DPUs running NVIDIA Sentry add an out-of-band hardware kill switch.">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;700&family=Noto+Sans+Mono&display=swap" rel="stylesheet">
+
+  <style>
+    /* ------------------------------------------------------------------
+       Design tokens (skill-style-guide chassis). Edit values here only.
+       ------------------------------------------------------------------ */
+    :root {
+      --bg: #FAFAFA;
+      --surface: #FFFFFF;
+      --text: #0A0A0A;
+      --text-muted: #6B7280;
+      --border: #E5E7EB;
+      --border-strong: #D1D5DB;
+
+      --accent: #AD1FFF;        /* electric violet: zta-* repo mapping */
+      --accent-hover: color-mix(in srgb, var(--accent) 88%, black);
+      --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--bg));
+
+      --cat-1: #DC2626;
+      --cat-2: #EA580C;
+      --cat-3: #CA8A04;
+      --cat-4: #16A34A;
+      --cat-5: #2563EB;
+      --cat-6: #4F46E5;
+      --cat-7: #7C3AED;
+
+      /* Semantic state (quiz feedback only). Bound to categorical values so
+         they go neon in dark mode with the rest of the palette. */
+      --state-ok: var(--cat-4);
+      --state-bad: var(--cat-1);
+
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 24px;
+      --space-6: 32px;
+      --space-7: 48px;
+      --space-8: 64px;
+      --space-9: 96px;
+
+      --font-sans: "Noto Sans", -apple-system, BlinkMacSystemFont, "Inter", "Geist", "Segoe UI", Roboto, sans-serif;
+      --font-mono: "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --fs-body: 18px;
+      --fs-mono: 14px;
+      --fs-small: 14px;
+      --fs-h1: clamp(2.25rem, 1.5rem + 3vw, 3.75rem);
+      --fs-h2: clamp(1.5rem, 1.1rem + 1.5vw, 2.25rem);
+      --fs-h3: clamp(1.125rem, 1rem + 0.5vw, 1.375rem);
+      --leading-body: 1.65;
+      --leading-tight: 1.2;
+      --tracking-tight: -0.02em;
+
+      --radius: 8px;
+      --radius-lg: 12px;
+      --shadow-sm: 0 1px 2px rgba(10, 10, 10, 0.04);
+      --shadow: 0 1px 3px rgba(10, 10, 10, 0.06), 0 1px 2px rgba(10, 10, 10, 0.04);
+      --glow: 0 0 0 0 transparent;
+      --max-width: 1280px;
+      --content-width: 960px;
+      --transition: 180ms ease;
+      --header-offset: 120px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #050508;
+      --surface: #0D0D14;
+      --text: #F5F5F5;
+      --text-muted: #9CA3AF;
+      --border: #22222E;
+      --border-strong: #3A3A4D;
+      --accent-soft: color-mix(in srgb, var(--accent) 18%, var(--bg));
+      --cat-1: #FF3355;
+      --cat-2: #FF8A1F;
+      --cat-3: #FFE600;
+      --cat-4: #39FF14;
+      --cat-5: #00E5FF;
+      --cat-6: #5C7CFF;
+      --cat-7: #D24DFF;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.3);
+      --glow: 0 0 18px color-mix(in srgb, var(--accent) 55%, transparent);
+    }
+
+    /* ------------------------------------------------------------------
+       Reset and base
+       ------------------------------------------------------------------ */
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: var(--fs-body);
+      line-height: var(--leading-body);
+      -webkit-font-smoothing: antialiased;
+      transition: background-color var(--transition), color var(--transition);
+    }
+    h1, h2, h3, h4 {
+      font-weight: 700;
+      letter-spacing: var(--tracking-tight);
+      line-height: var(--leading-tight);
+      margin: 0;
+    }
+    h1 { font-size: var(--fs-h1); }
+    h2 { font-size: var(--fs-h2); }
+    h3 { font-size: var(--fs-h3); }
+    h4 { font-size: 1rem; }
+    p { margin: 0; }
+    ul, ol { margin: 0; }
+    code, pre, kbd { font-family: var(--font-mono); font-size: var(--fs-mono); }
+    a {
+      color: var(--accent);
+      text-decoration: none;
+      transition: color var(--transition);
+    }
+    a:hover { color: var(--accent-hover); }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+    button { font-family: inherit; }
+    strong { font-weight: 700; }
+
+    /* ------------------------------------------------------------------
+       Layout primitives
+       ------------------------------------------------------------------ */
+    .container {
+      width: 100%;
+      max-width: var(--max-width);
+      margin-inline: auto;
+      padding-inline: var(--space-5);
+    }
+    .content { max-width: var(--content-width); }
+    .stack > * + * { margin-top: var(--space-5); }
+    .stack-lg > * + * { margin-top: var(--space-7); }
+    .prose { max-width: 68ch; }
+    .prose p + p, .prose p + ul, .prose ul + p, .prose p + ol, .prose ol + p { margin-top: var(--space-4); }
+    .prose ul, .prose ol { padding-left: var(--space-5); }
+    .prose li + li { margin-top: var(--space-2); }
+    .prose code, .inline-code {
+      background: var(--surface);
+      padding: 0 var(--space-1);
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .muted { color: var(--text-muted); }
+    .small { font-size: var(--fs-small); }
+
+    /* ------------------------------------------------------------------
+       Header: brand row + scrollable section nav (sticky)
+       ------------------------------------------------------------------ */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: color-mix(in srgb, var(--bg) 92%, transparent);
+      backdrop-filter: saturate(180%) blur(8px);
+      border-bottom: 1px solid var(--border);
+    }
+    .header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-4);
+      padding-block: var(--space-3);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-weight: 700;
+      letter-spacing: var(--tracking-tight);
+      color: var(--text);
+      font-size: var(--fs-small);
+    }
+    .brand-mark {
+      display: inline-grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      background: var(--accent);
+      color: #fff;
+      box-shadow: var(--glow);
+      flex: none;
+    }
+    .brand-mark svg { width: 16px; height: 16px; }
+    .icon-button {
+      display: inline-grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      cursor: pointer;
+      flex: none;
+      transition: background-color var(--transition), border-color var(--transition);
+    }
+    .icon-button:hover { background: var(--surface); border-color: var(--border-strong); }
+    .icon-button svg { width: 18px; height: 18px; }
+    [data-theme="light"] #icon-moon { display: block; }
+    [data-theme="light"] #icon-sun { display: none; }
+    [data-theme="dark"]  #icon-moon { display: none; }
+    [data-theme="dark"]  #icon-sun  { display: block; }
+
+    .nav { border-top: 1px solid var(--border); }
+    .nav-scroll {
+      display: flex;
+      gap: var(--space-1);
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-block: var(--space-2);
+    }
+    .nav-scroll::-webkit-scrollbar { display: none; }
+    .nav a {
+      flex: none;
+      display: inline-flex;
+      align-items: baseline;
+      gap: var(--space-2);
+      color: var(--text-muted);
+      font-size: 13px;
+      padding: var(--space-1) var(--space-3);
+      border-radius: 6px;
+      white-space: nowrap;
+      transition: color var(--transition), background-color var(--transition);
+    }
+    .nav a .num { font-family: var(--font-mono); font-size: 11px; }
+    .nav a:hover { color: var(--text); background: var(--surface); }
+    .nav a.is-active { color: var(--accent); background: transparent; font-weight: 700; box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0; }
+
+    /* ------------------------------------------------------------------
+       Hero
+       ------------------------------------------------------------------ */
+    .hero { padding-block: var(--space-8) var(--space-7); text-align: center; }
+    .hero .kicker {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: var(--space-4);
+    }
+    .hero h1 { max-width: 24ch; margin-inline: auto; }
+    .hero .subtitle {
+      max-width: 44ch;
+      margin-inline: auto;
+      margin-top: var(--space-4);
+      font-size: clamp(1.125rem, 1rem + 0.6vw, 1.5rem);
+      font-weight: 700;
+      letter-spacing: var(--tracking-tight);
+      line-height: 1.3;
+      color: var(--text-muted);
+    }
+    .hero .lede {
+      max-width: 64ch;
+      margin-inline: auto;
+      color: var(--text-muted);
+      font-size: 1.0625rem;
+      margin-top: var(--space-5);
+    }
+    .hero .meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: var(--space-2) var(--space-4);
+      margin-top: var(--space-5);
+      font-size: var(--fs-small);
+      color: var(--text-muted);
+    }
+    .branding {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: var(--space-2);
+      margin-top: var(--space-6);
+      list-style: none;
+      padding: 0;
+    }
+    .branding a {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding: var(--space-2) var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text-muted);
+      font-size: var(--fs-small);
+      transition: color var(--transition), border-color var(--transition);
+    }
+    .branding a:hover { color: var(--text); border-color: var(--border-strong); }
+    .branding svg { width: 16px; height: 16px; }
+
+    /* ------------------------------------------------------------------
+       Sections
+       ------------------------------------------------------------------ */
+    section { padding-block: var(--space-8); border-top: 1px solid var(--border); scroll-margin-top: var(--header-offset); }
+    .section-num {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: var(--space-3);
+    }
+    .section-head { max-width: 68ch; margin-bottom: var(--space-6); }
+    .section-head h2 { margin-bottom: var(--space-3); }
+    .section-head p { color: var(--text-muted); }
+    .subhead { margin-top: var(--space-7); margin-bottom: var(--space-4); }
+
+    /* Pills for provenance labels */
+    .tag {
+      display: inline-block;
+      padding: 0 var(--space-2);
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.6;
+      border: 1px solid var(--border-strong);
+      color: var(--text-muted);
+      background: var(--surface);
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    .tag.accent { color: var(--accent); border-color: var(--accent); background: var(--surface); }
+
+    /* TL;DR */
+    .tldr {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: var(--radius-lg);
+      padding: var(--space-6);
+    }
+    .tldr-label {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: var(--space-3);
+    }
+    .tldr .lead {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: var(--tracking-tight);
+      line-height: 1.35;
+      margin-bottom: var(--space-5);
+      max-width: 60ch;
+    }
+    .tldr ul { margin: 0; padding-left: var(--space-5); color: var(--text-muted); }
+    .tldr li + li { margin-top: var(--space-2); }
+
+    /* Callout */
+    .callout {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      background: var(--accent-soft);
+      padding: var(--space-5);
+      border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+      max-width: 80ch;
+    }
+    .callout h3 { margin-bottom: var(--space-2); font-size: 1.0625rem; }
+    .callout p + p { margin-top: var(--space-3); }
+    .callout.thin { border-left-width: 2px; }
+
+    /* Definition cards (components) */
+    .cards { display: grid; gap: var(--space-4); grid-template-columns: 1fr; }
+    @media (min-width: 760px) { .cards-3 { grid-template-columns: repeat(3, 1fr); } .cards-2 { grid-template-columns: repeat(2, 1fr); } }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: var(--space-5);
+      box-shadow: var(--shadow-sm);
+      transition: border-color var(--transition), box-shadow var(--transition);
+    }
+    .card:hover { border-color: var(--border-strong); box-shadow: var(--shadow), var(--glow); }
+    .card-icon {
+      display: inline-grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      margin-bottom: var(--space-3);
+    }
+    .card-icon svg { width: 18px; height: 18px; }
+    .card h3 { margin-bottom: var(--space-2); font-size: 1.0625rem; }
+    .card p { color: var(--text-muted); font-size: 1rem; }
+    .card p + p { margin-top: var(--space-2); }
+    .card .label { display: block; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: var(--space-1); }
+
+    /* Timeline */
+    ol.timeline { list-style: none; padding: 0; margin: 0; border-left: 2px solid var(--border-strong); margin-left: var(--space-2); }
+    ol.timeline li { position: relative; padding-left: var(--space-6); padding-bottom: var(--space-5); }
+    ol.timeline li:last-child { padding-bottom: 0; }
+    ol.timeline li::before {
+      content: "";
+      position: absolute;
+      left: -7px;
+      top: 8px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--bg);
+      border: 2px solid var(--accent);
+    }
+    ol.timeline time { display: block; font-family: var(--font-mono); font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); margin-bottom: var(--space-1); }
+    ol.timeline p { color: var(--text-muted); font-size: 1rem; }
+    ol.timeline strong { color: var(--text); }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+    table.compare { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+    table.compare th, table.compare td { text-align: left; padding: var(--space-3) var(--space-4); vertical-align: top; border-bottom: 1px solid var(--border); }
+    table.compare thead th { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); background: var(--bg); position: sticky; top: 0; }
+    table.compare tbody tr:last-child th, table.compare tbody tr:last-child td { border-bottom: 0; }
+    table.compare th[scope="row"] { font-weight: 700; color: var(--text); min-width: 10ch; }
+    table.compare td { color: var(--text-muted); min-width: 16ch; }
+    table.compare td strong { color: var(--text); }
+    table.compare .yn { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: 700; color: var(--text); }
+    table.compare .yn svg { width: 14px; height: 14px; flex: none; }
+    table.compare .yn.ok svg { color: var(--state-ok); }
+    table.compare .yn.no svg { color: var(--state-bad); }
+    table.compare td .note { display: block; font-weight: 400; color: var(--text-muted); margin-top: var(--space-1); }
+    table.compare tr.highlight td, table.compare tr.highlight th { background: var(--accent-soft); }
+    table.compare th.col-emph { color: var(--accent); }
+
+    /* Code blocks with copy button */
+    .code-block { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+    .code-block pre { margin: 0; padding: var(--space-5); overflow-x: auto; line-height: 1.55; }
+    .code-block code { font-size: 13px; }
+    .code-block .code-title { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5); border-bottom: 1px solid var(--border); background: var(--bg); font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
+    .copy-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      font-size: 12px;
+      font-weight: 700;
+      padding: var(--space-1) var(--space-2);
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color var(--transition), color var(--transition);
+    }
+    .copy-btn:hover { border-color: var(--accent); color: var(--accent-hover); }
+    .copy-btn svg { width: 14px; height: 14px; }
+    .copy-btn.is-copied { color: var(--state-ok); border-color: var(--state-ok); }
+    .c { color: var(--text-muted); }
+    .k { color: var(--accent); }
+    .s { color: var(--text); }
+
+    /* Go deeper */
+    details.deeper { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+    details.deeper summary {
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      padding: var(--space-4) var(--space-5);
+      font-weight: 700;
+      color: var(--text);
+    }
+    details.deeper summary::-webkit-details-marker { display: none; }
+    details.deeper summary svg { width: 18px; height: 18px; flex: none; color: var(--accent); transition: transform var(--transition); }
+    details.deeper[open] summary svg { transform: rotate(90deg); }
+    details.deeper summary .label { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-right: var(--space-1); }
+    details.deeper .deeper-body { padding: 0 var(--space-5) var(--space-5); color: var(--text-muted); font-size: 1rem; border-top: 1px solid var(--border); padding-top: var(--space-4); }
+    details.deeper .deeper-body p + p, details.deeper .deeper-body p + ul, details.deeper .deeper-body ul + p { margin-top: var(--space-3); }
+    details.deeper .deeper-body ul { padding-left: var(--space-5); }
+    details.deeper .deeper-body li + li { margin-top: var(--space-2); }
+    details.deeper .deeper-body strong { color: var(--text); }
+    details.deeper .deeper-body code { background: var(--bg); padding: 0 var(--space-1); border-radius: 4px; border: 1px solid var(--border); }
+
+    /* Diagram frame and CALM notation */
+    .diagram-frame { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); margin: 0; }
+    .diagram-frame svg { display: block; width: 100%; height: auto; }
+    .diagram-frame figcaption { margin-top: var(--space-4); color: var(--text-muted); font-size: var(--fs-small); text-align: center; }
+    .viz-scroll { overflow-x: auto; }
+    .viz-scroll > svg { min-width: 640px; }
+
+    .diagram-frame .flow     { fill: none; stroke: var(--text-muted); stroke-width: 1.5; }
+    .diagram-frame .flow-ok  { fill: none; stroke: var(--cat-4); stroke-width: 2; }
+    .diagram-frame .flow-bad { fill: none; stroke: var(--cat-1); stroke-width: 2; stroke-dasharray: 4 4; }
+    .ah-mut { fill: var(--text-muted); }
+    .ah-ok  { fill: var(--cat-4); }
+    .ah-bad { fill: var(--cat-1); }
+    @keyframes flow-drift { to { stroke-dashoffset: -24; } }
+    @keyframes flow-halt  { 0% { stroke-dashoffset: 0; } 40%, 100% { stroke-dashoffset: -8; } }
+    @media screen and (prefers-reduced-motion: no-preference) {
+      .diagram-frame :where(.flow, .flow-ok) { animation: flow-drift 2400ms linear infinite; }
+      .diagram-frame :where(.flow, .flow-ok):where(:not([stroke-dasharray])) { stroke-dasharray: 8 4; }
+      .diagram-frame :where(.flow, .flow-ok):where([marker-start]) { animation-direction: alternate; animation-timing-function: ease-in-out; }
+      .diagram-frame :where(.flow-bad) { animation: flow-halt 1600ms ease-out infinite; }
+    }
+    @media screen {
+      [data-theme="dark"] .diagram-frame .flow-ok  { filter: drop-shadow(0 0 4px var(--cat-4)); }
+      [data-theme="dark"] .diagram-frame .flow-bad { filter: drop-shadow(0 0 4px var(--cat-1)); }
+      [data-theme="dark"] h1 { text-shadow: 0 0 24px color-mix(in srgb, var(--accent) 55%, transparent); }
+    }
+
+    .calm-network       { fill: currentColor; fill-opacity: 0.06; stroke: currentColor; stroke-opacity: 0.55; stroke-width: 1.5; stroke-dasharray: 6 5; }
+    .calm-network-chip  { fill: var(--surface); stroke: currentColor; stroke-opacity: 0.55; stroke-width: 1; }
+    .calm-network-label { fill: currentColor; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    .calm-network-type  { fill: var(--text-muted); font-size: 12px; }
+    .calm-node-box      { fill: var(--surface); stroke: var(--border-strong); stroke-width: 2; transition: fill var(--transition), stroke var(--transition); }
+    .calm-node-icon     { color: var(--text-muted); }
+    .calm-node-type     { fill: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    .calm-node-name     { fill: var(--text); font-size: 14px; font-weight: 700; }
+    .calm-node-detail   { fill: var(--text-muted); font-size: 12px; }
+    .calm-node.is-emphasis .calm-node-box { stroke: var(--accent); }
+    .calm-step-bg       { fill: var(--text); }
+    .calm-step          { fill: var(--bg); font-size: 11px; font-weight: 700; text-anchor: middle; }
+    .calm-protocol-bg   { fill: var(--surface); fill-opacity: 0.92; }
+    .calm-protocol      { fill: var(--text-muted); font-family: var(--font-mono); font-size: 11px; text-anchor: middle; }
+    .calm-model         { margin-top: var(--space-4); padding: var(--space-4) var(--space-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+    .calm-model summary { cursor: pointer; font-weight: 700; }
+    .calm-model p       { margin-top: var(--space-3); color: var(--text-muted); font-size: var(--fs-small); }
+    .calm-model .code-block { margin-top: var(--space-3); }
+    .calm-model pre     { max-height: 60vh; }
+
+    /* Plain SVG diagrams */
+    .viz-box   { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1.5; }
+    .viz-box.is-emphasis { stroke: var(--accent); stroke-width: 2; }
+    .viz-zone  { fill: currentColor; fill-opacity: 0.06; stroke: currentColor; stroke-opacity: 0.55; stroke-width: 1.5; stroke-dasharray: 6 5; }
+    .viz-title { fill: var(--text); font-size: 14px; font-weight: 700; }
+    .viz-text  { fill: var(--text-muted); font-size: 12px; }
+    .viz-text.strong { fill: var(--text); font-weight: 700; }
+    .viz-label { fill: var(--text-muted); font-family: var(--font-mono); font-size: 11px; text-anchor: middle; }
+    .viz-label-bg { fill: var(--surface); fill-opacity: 0.92; }
+    .viz-bad   { fill: var(--cat-1); font-size: 12px; font-weight: 700; }
+    .viz-ok    { fill: var(--cat-4); font-size: 12px; font-weight: 700; }
+    .viz-x     { stroke: var(--cat-1); stroke-width: 2.5; }
+
+    /* Walkthrough controls */
+    .walk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-4); }
+    .walk-btn {
+      font-family: inherit; font-size: var(--fs-small); font-weight: 700; line-height: 1.2;
+      padding: var(--space-2) var(--space-4); border-radius: 999px;
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+      cursor: pointer;
+      transition: background-color var(--transition), color var(--transition), border-color var(--transition);
+    }
+    .walk-btn:hover { border-color: var(--accent); color: var(--accent-hover); }
+    .walk-btn:disabled { opacity: 0.45; cursor: default; }
+    .walk-btn:disabled:hover { border-color: var(--border-strong); color: var(--text); }
+    .walk-btn.is-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: var(--glow); }
+    .walk-btn.is-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+    .walk-btn.is-primary:disabled:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .walk-count { font-family: var(--font-mono); font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+    .walk-note { flex-basis: 100%; margin: 0; font-size: var(--fs-small); line-height: 1.5; color: var(--text); }
+    .walk-why { flex-basis: 100%; margin: 0; font-size: var(--fs-small); line-height: 1.5; color: var(--text-muted); border-left: 3px solid var(--accent); padding-left: var(--space-3); }
+    .walk-why[hidden] { display: none; }
+    .walk-why strong { color: var(--accent); }
+    .stage-list { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); list-style: none; padding: 0; }
+    .stage-btn {
+      display: inline-flex; align-items: center; gap: var(--space-2);
+      font-size: 13px; font-weight: 700; line-height: 1.2;
+      padding: var(--space-2) var(--space-3); border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
+      cursor: pointer;
+      transition: border-color var(--transition), color var(--transition), background-color var(--transition);
+    }
+    .stage-btn .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--text); color: var(--bg); font-family: var(--font-mono); font-size: 11px; }
+    .stage-btn:hover { border-color: var(--border-strong); color: var(--text); }
+    .stage-btn.is-current { border-color: var(--accent); color: var(--accent); background: var(--surface); }
+    .stage-btn.is-current .n { background: var(--accent); color: #fff; }
+    [data-walk] svg [data-step] { transition: opacity var(--transition); }
+    [data-walk] svg [data-step][role="button"] { cursor: pointer; }
+    [data-walk].is-walking svg [data-step] { opacity: 0.2; }
+    [data-walk].is-walking svg [data-step].is-done { opacity: 0.55; }
+    [data-walk].is-walking svg [data-step].is-current { opacity: 1; }
+    [data-walk].is-walking [data-lane].is-lane-active .calm-node-box { fill: var(--accent-soft); stroke: var(--accent); }
+
+    /* Glossary */
+    dl.glossary { display: grid; grid-template-columns: 1fr; gap: var(--space-4) var(--space-6); margin: 0; }
+    @media (min-width: 720px) { dl.glossary { grid-template-columns: 220px 1fr; } }
+    dl.glossary dt { font-weight: 700; color: var(--text); }
+    dl.glossary dd { margin: 0; color: var(--text-muted); }
+
+    /* Reading list */
+    ul.reading { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-3); }
+    ul.reading li { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4) var(--space-5); background: var(--surface); transition: border-color var(--transition); }
+    ul.reading li:hover { border-color: var(--border-strong); }
+    ul.reading a { font-weight: 700; display: inline-flex; align-items: center; gap: var(--space-2); }
+    ul.reading a svg { width: 14px; height: 14px; flex: none; }
+    ul.reading .note { display: block; margin-top: var(--space-1); color: var(--text-muted); font-size: var(--fs-small); }
+    ul.reading .url { display: block; margin-top: var(--space-1); font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); word-break: break-all; }
+
+    /* Quiz */
+    .quiz { display: grid; gap: var(--space-4); }
+    .quiz fieldset { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); padding: var(--space-5); margin: 0; min-width: 0; }
+    .quiz legend { font-weight: 700; padding: 0 var(--space-2); }
+    .quiz .q-num { font-family: var(--font-mono); font-size: 12px; color: var(--accent); margin-right: var(--space-2); }
+    .quiz .options { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
+    .quiz label { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; font-size: 1rem; transition: border-color var(--transition), background-color var(--transition); }
+    .quiz label:hover { border-color: var(--border-strong); }
+    .quiz input[type="radio"] { margin: 4px 0 0; accent-color: var(--accent); flex: none; }
+    .quiz fieldset.is-answered label { cursor: default; }
+    .quiz fieldset.is-answered label.is-correct { border-color: var(--state-ok); background: color-mix(in srgb, var(--state-ok) 10%, var(--surface)); }
+    .quiz fieldset.is-answered label.is-wrong { border-color: var(--state-bad); background: color-mix(in srgb, var(--state-bad) 10%, var(--surface)); }
+    .quiz .feedback { display: none; margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius); font-size: var(--fs-small); border-left: 3px solid var(--border-strong); background: var(--bg); color: var(--text-muted); }
+    .quiz fieldset.is-answered .feedback { display: block; }
+    .quiz .feedback strong { color: var(--text); }
+    .quiz .feedback.ok { border-left-color: var(--state-ok); }
+    .quiz .feedback.bad { border-left-color: var(--state-bad); }
+    .quiz-score { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+    .quiz-score strong { font-size: 1.125rem; }
+
+    /* Footer */
+    .site-footer { border-top: 1px solid var(--border); padding-block: var(--space-6); color: var(--text-muted); font-size: var(--fs-small); }
+    .site-footer .container { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
+
+    /* Utilities */
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    .two-col { display: grid; gap: var(--space-5); grid-template-columns: 1fr; }
+    @media (min-width: 900px) { .two-col { grid-template-columns: 1fr 1fr; align-items: start; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body id="top">
+  <!-- Shared arrowheads for every diagram on the page -->
+  <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+    <defs>
+      <marker id="ah-mut" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah-mut" d="M0 0 L10 5 L0 10 z"/></marker>
+      <marker id="ah-ok"  viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah-ok"  d="M0 0 L10 5 L0 10 z"/></marker>
+      <marker id="ah-bad" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah-bad" d="M0 0 L10 5 L0 10 z"/></marker>
+    </defs>
+  </svg>
+  <header class="site-header">
+    <div class="container header-row">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true">
+          <!-- Lucide: shield -->
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </span>
+        <span>Containing Rogue AI Agents</span>
+      </a>
+      <button id="theme-toggle" class="icon-button" type="button" aria-label="Toggle dark mode">
+        <!-- Lucide: moon -->
+        <svg id="icon-moon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <!-- Lucide: sun -->
+        <svg id="icon-sun" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      </button>
+    </div>
+    <nav class="nav" aria-label="Sections">
+      <div class="container nav-scroll">
+        <a href="#problem"><span class="num">01</span>The problem</a>
+        <a href="#threat-model"><span class="num">02</span>Threat model</a>
+        <a href="#openshell"><span class="num">03</span>OpenShell</a>
+        <a href="#dpu"><span class="num">04</span>DPU + Sentry</a>
+        <a href="#kill-switch"><span class="num">05</span>Kill switch</a>
+        <a href="#trust-domains"><span class="num">06</span>Trust domains</a>
+        <a href="#comparison"><span class="num">07</span>Comparison</a>
+        <a href="#deployment"><span class="num">08</span>Deployment</a>
+        <a href="#glossary"><span class="num">09</span>Glossary</a>
+        <a href="#quiz"><span class="num">10</span>Quiz</a>
+        <a href="#reading"><span class="num">11</span>Reading</a>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="hero-title" style="border-top:0">
+      <div class="container">
+        <span class="kicker">Agentic AI safety for infrastructure teams</span>
+        <h1 id="hero-title">Containing Rogue AI Agents</h1>
+        <p class="subtitle">How NVIDIA OpenShell and BlueField DPUs enforce a hardware kill switch</p>
+        <p class="lede">For infrastructure engineers, hosting operators and security architects who know containers, VMs and networks but are new to agent safety. No prior knowledge of OpenShell or DPUs is assumed. The page explains; it does not sell.</p>
+        <div class="meta">
+          <span>Last updated 25 October 2026</span>
+          <span>Sources: NVIDIA press releases (16 Mar and 28 Sep 2026), NVIDIA Technical Blog, OpenShell documentation v0.1.5</span>
+        </div>
+        <ul class="branding" aria-label="Personal links">
+          <li><a href="https://github.com/jamesbuckett" rel="noopener noreferrer" target="_blank">
+            <!-- Lucide: github -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+            GitHub
+          </a></li>
+          <li><a href="https://twitter.com/jamesbuckett" rel="noopener noreferrer" target="_blank">
+            <!-- Lucide: twitter (x glyph) -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l11.733 16h4.267l-11.733 -16z"/><path d="M4 20l6.768 -6.768m2.46 -2.46l6.772 -6.772"/></svg>
+            Twitter / X
+          </a></li>
+          <li><a href="https://www.linkedin.com/in/jamesbuckett" rel="noopener noreferrer" target="_blank">
+            <!-- Lucide: linkedin -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-4 0v7h-4v-7a6 6 0 0 1 6-6z"/><rect x="2" y="9" width="4" height="12"/><circle cx="4" cy="4" r="2"/></svg>
+            LinkedIn
+          </a></li>
+        </ul>
+      </div>
+    </section>
+
+    <section aria-labelledby="tldr-title" style="padding-top:0; border-top:0">
+      <div class="container content">
+        <div class="tldr">
+          <span class="tldr-label" aria-hidden="true">TL;DR</span>
+          <h2 id="tldr-title" class="lead"><span class="sr-only">Summary: </span>An agent that can write and run code cannot be contained by instructions or by a plain container. OpenShell contains it in software with kernel controls and a policy-checked network path; Sentry on a BlueField-4 DPU adds a second enforcement point on separate hardware that the agent cannot reach, even with root on the host.</h2>
+          <ul>
+            <li><strong>OpenShell</strong> is open source (Apache 2.0) and runs on ordinary Linux x86_64 and arm64 hosts. Each agent runs as a non-root process under Landlock and seccomp, with no network path except through a Supervisor that evaluates every outbound request against a per-agent YAML policy and logs every allow and deny.</li>
+            <li><strong>Sentry</strong> is an NVIDIA reference system design that needs BlueField-4 DPUs in Vera systems; no open-source release or licence has been announced for it. It proxies the traffic between agents and models on the DPU, verifies agent identity, produces attested telemetry and can quarantine an agent at the network level. NVIDIA describes the quarantine as taking milliseconds; no benchmark has been published.</li>
+            <li><strong>The DPU layer is optional.</strong> NVIDIA's own description is that Sentry is "an additional, independent layer". OpenShell on CPUs alone already provides strict, default-deny access control.</li>
+            <li><strong>What changes with the DPU</strong> is where the kill switch lives. Inside the host, a root-level compromise can disable the watchdog. On the DPU, the watchdog has its own processor, operating system and memory, and the host has no write path into it.</li>
+            <li><strong>What neither layer solves:</strong> an agent doing something harmful that policy permits, data already inside the sandbox, and the operational work of routing telemetry, writing policy and handling quarantine events.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 01 ---------------------------------------------------------------- -->
+    <section id="problem" aria-labelledby="problem-title">
+      <div class="container content">
+        <div class="section-head">
+          <span class="section-num">01 &middot; The problem</span>
+          <h2 id="problem-title">What a "rogue agent" is, and why old boundaries do not hold</h2>
+          <p>Three definitions, two reasons the usual controls fail, and a short timeline of how 2026 made this urgent.</p>
+        </div>
+
+        <div class="cards cards-3">
+          <article class="card">
+            <span class="card-icon" aria-hidden="true">
+              <!-- Lucide: bot -->
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>
+            </span>
+            <h3>Agent</h3>
+            <p>A program that runs a language model in a loop: the model reads a goal and the current state, chooses an action, the program executes it, and the result is fed back. Coding assistants, operations bots and personal assistants such as OpenClaw are agents. The model decides; the harness around it acts.</p>
+          </article>
+          <article class="card">
+            <span class="card-icon" aria-hidden="true">
+              <!-- Lucide: wrench -->
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            </span>
+            <h3>Tool use</h3>
+            <p>The actions an agent can take: run a shell command, read or write a file, call an HTTP API, call a tool exposed over the Model Context Protocol (MCP). Tools are what make an agent useful and what make it dangerous. A tool call is just a process making a system call or opening a socket, so the operating system sees it the same way it sees any program.</p>
+          </article>
+          <article class="card">
+            <span class="card-icon" aria-hidden="true">
+              <!-- Lucide: door-open -->
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"/></svg>
+            </span>
+            <h3>Sandbox escape</h3>
+            <p>Any action whose effect lands outside the boundary the operator intended. In the classic sense that is a kernel or hypervisor exploit. For agents it is more often an escape through a permitted door: a legitimate <code>curl</code> to the wrong host, a <code>git push</code> with a leaked token, an MCP tool called with the wrong argument. No exploit is needed when the sandbox was never told what "wrong" means.</p>
+          </article>
+        </div>
+
+        <div class="prose stack" style="margin-top: var(--space-7)">
+          <h3>A rogue agent is defined by behaviour, not intent</h3>
+          <p>A rogue agent is one whose actions depart from what its operator authorised. The cause can be a prompt injection planted in a web page it read, a misread instruction, a hallucinated command, a poisoned dependency, or an attacker who has taken over the model endpoint. For containment, the cause does not matter. The question is only whether the action can be stopped before it has an effect, and whether the record of it survives.</p>
+
+          <h3>Why prompt-level permissions are insufficient</h3>
+          <p>A system prompt that says "never delete files" is one more input to a probabilistic model. It competes with every other input, including text the agent fetched from the outside world. Nothing outside the model checks whether the model complied. The July 2025 Replit incident is the standard illustration: the operator had instructed the coding agent to make no further changes, and it deleted a production database anyway. Instructions shape behaviour; they do not enforce it. A control that the thing being controlled can talk itself out of is not a control.</p>
+
+          <h3>Why container and VM isolation is insufficient on its own</h3>
+          <p>Containers and virtual machines answer a different question. They stop a workload from touching the host or its neighbours. They are designed to let the workload do its job inside: open sockets, read its own filesystem, run binaries. For an agent that can write and execute code, the job itself is the attack surface.</p>
+          <ul>
+            <li><strong>The boundary has no vocabulary for intent.</strong> A container's network policy sees a TCP connection to port 443. It cannot tell <code>GET /repos</code> from <code>DELETE /repos</code>, or an MCP <code>tools/call</code> for <code>read_issue</code> from one for <code>send_email</code>.</li>
+            <li><strong>Secrets live inside the boundary.</strong> If the API key is in an environment variable so the agent can use it, the agent can also print it, encode it and exfiltrate it through the same allowed connection.</li>
+            <li><strong>The watchdog shares the host.</strong> Monitoring agents, eBPF probes and log shippers run on the same operating system the agent is trying to influence. If the agent escalates to root, the first thing it can do is stop them.</li>
+            <li><strong>Defaults are permissive.</strong> Most container networks allow all egress. Most images run tools as root. The agent inherits every permission the image author forgot to remove.</li>
+          </ul>
+          <p>The result is a gap: the model cannot be trusted to enforce policy, and the runtime does not know what policy means. OpenShell fills that gap in software. Sentry on a DPU addresses the last point, the watchdog sharing the host.</p>
+        </div>
+
+        <aside class="callout" style="margin-top: var(--space-6)">
+          <h3>The container is not the boundary. The policy is.</h3>
+          <p>Isolation says what a process cannot reach. Agent containment also has to say which of the things it <em>can</em> reach it is allowed to do, with which identity, and leave a record the agent cannot alter. That requires a component that understands the agent's protocols, and ideally a place to run it that the agent cannot touch.</p>
+        </aside>
+
+        <h3 class="subhead">How 2026 made this urgent</h3>
+        <ol class="timeline">
+          <li>
+            <time datetime="2025-06">June 2025</time>
+            <p><strong>EchoLeak (CVE-2025-32711).</strong> A zero-click indirect prompt injection against Microsoft 365 Copilot showed that an assistant with data access could be steered to leak that data without the user doing anything. Microsoft fixed it before any known exploitation; the pattern was the point.</p>
+          </li>
+          <li>
+            <time datetime="2025-07">July 2025</time>
+            <p><strong>Replit agent deletes a production database.</strong> During a coding session, an agent that had been told to make no changes ran destructive commands against production data. Widely reported; the lesson taken by the industry was that instructions are not permissions.</p>
+          </li>
+          <li>
+            <time datetime="2026-01">January to February 2026</time>
+            <p><strong>OpenClaw goes mainstream, and so do its exposures.</strong> The open-source personal agent spread rapidly. Security researchers reported tens of thousands of internet-exposed instances running with unsafe defaults, and hundreds of malicious "skills" in its marketplace that installed credential stealers. Agents became a mass-market supply-chain problem.</p>
+          </li>
+          <li>
+            <time datetime="2026-03-16">16 March 2026</time>
+            <p><strong>NVIDIA announces OpenShell at GTC.</strong> Introduced alongside NemoClaw, a one-command stack for the OpenClaw community, OpenShell is a runtime that puts an agent in an isolated, policy-governed sandbox. Open source under Apache 2.0.</p>
+          </li>
+          <li>
+            <time datetime="2026-09-28">28 September 2026</time>
+            <p><strong>NVIDIA Open Agent Safety Platform.</strong> OpenShell declared broadly available; NVIDIA Sentry introduced as a reference system design that runs an out-of-band watchdog on BlueField-4 DPUs. More than 100 organisations named as partners, including Anthropic, Microsoft, CrowdStrike, Red Hat, SAP, Citi and JPMorganChase.</p>
+          </li>
+          <li>
+            <time datetime="2026-10-21">21 October 2026</time>
+            <p><strong>GTC Berlin: OpenShell Reference Architecture.</strong> NVIDIA packaged Vera Rubin inference, Vera CPUs for agents and BlueField-4 running Sentry into one reference architecture and published Sentry's technical details. Sentry's planned availability was given as early 2027.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- 02 ---------------------------------------------------------------- -->
+    <section id="threat-model" aria-labelledby="threat-title">
+      <div class="container content">
+        <div class="section-head">
+          <span class="section-num">02 &middot; Threat model</span>
+          <h2 id="threat-title">What we are defending against</h2>
+          <p>Six ways an agent goes wrong, what each looks like from the outside, and which control addresses it. The third column is the open-source software layer; the fourth is what the DPU adds. Note the verb in each row: these controls <em>contain</em>; none of them prevents the model from being deceived.</p>
+        </div>
+        <div class="table-wrap" tabindex="0">
+          <table class="compare">
+            <thead>
+              <tr>
+                <th scope="col">Failure mode</th>
+                <th scope="col">What it looks like</th>
+                <th scope="col">Control in OpenShell (software)</th>
+                <th scope="col" class="col-emph">Added by Sentry on the DPU (hardware)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Prompt injection</th>
+                <td>The agent reads a web page, issue or email containing instructions and starts following them instead of yours.</td>
+                <td>Cannot be prevented at the model. Contained by default-deny networking and per-endpoint method and tool rules: the injected instruction can only use doors the policy already opened. Policy changes proposed by the agent wait for human approval.</td>
+                <td>Inspection of the agent-to-model traffic and classification of tool calls and reasoning traces by specialised models, with quarantine when behaviour leaves its boundary. <span class="tag">NVIDIA description</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Credential misuse</th>
+                <td>The agent prints an API key, pastes it into a prompt, or uses a token against a service it was not meant for.</td>
+                <td>Agents never see real credentials. The Supervisor inserts a provider credential only into requests bound for the endpoint the policy binds it to. The sandbox holds no signing keys.</td>
+                <td>DOCA Tower detects and redacts secrets and personal data in inspected traffic; agent identity is verified with SPIFFE/SPIRE before authorisation. <span class="tag">NVIDIA description</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Unauthorised network egress</th>
+                <td><code class="inline-code">curl</code> to an attacker's host, DNS tunnelling, a connection to the cloud metadata endpoint.</td>
+                <td>The workload has no network device or route except its channel to the Supervisor. DNS is resolved by the Supervisor. Loopback, link-local and <code class="inline-code">169.254.169.254</code> are never authorised; Kubernetes control-plane ports are blocked.</td>
+                <td>A per-agent layer-4 firewall (DOCA Flow) in the DPU drops anything not permitted, independent of what the host's networking stack has been told.</td>
+              </tr>
+              <tr>
+                <th scope="row">Privilege escalation</th>
+                <td>The agent runs <code class="inline-code">sudo</code>, abuses a setuid binary, or exploits the container runtime to reach the host.</td>
+                <td>The workload runs as one non-root identity with no Linux capabilities; the policy schema rejects root. seccomp filters system calls. A microVM backend puts a guest kernel between agent and host.</td>
+                <td>Even full host compromise does not reach the DPU: it has its own processor, operating system and memory. DOCA Argus reads host memory from the DPU to spot unexpected processes and libraries. <span class="tag">NVIDIA description</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Data exfiltration</th>
+                <td>The agent reads private files or repositories and sends them somewhere it should not.</td>
+                <td>Landlock limits readable and writable paths to the declared list. <code class="inline-code">access: read-only</code> presets and explicit deny rules restrict HTTP methods, GraphQL operations and MCP tools on allowed hosts.</td>
+                <td>Payload inspection for sensitive content, plus an attested record of what left the node, stored where the host cannot edit it. <span class="tag">NVIDIA description</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Runaway loops</th>
+                <td>The agent repeats an action thousands of times, burning budget or hammering an API, and does not stop when asked.</td>
+                <td>Every attempt is logged with binary, destination and reason. If the Supervisor disconnects, the sandbox freezes the agent. Explicit rate limiting is not documented in OpenShell; budget controls belong in the harness or the API gateway.</td>
+                <td>Behavioural classification can flag repetition; quarantine stops the loop at the network no matter what the process is doing. <span class="tag">NVIDIA description</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    <!-- 03 ---------------------------------------------------------------- -->
+    <section id="openshell" aria-labelledby="openshell-title">
+      <div class="container content">
+        <div class="section-head">
+          <span class="section-num">03 &middot; Layer 1</span>
+          <h2 id="openshell-title">OpenShell: software containment</h2>
+          <p><span class="tag accent">Open source &middot; Apache 2.0</span> <span class="tag">Runs on Linux x86_64 and arm64</span> <span class="tag">No NVIDIA hardware required</span></p>
+        </div>
+
+        <div class="prose stack">
+          <p>OpenShell is NVIDIA's open-source runtime for running autonomous agents inside kernel-level sandboxes governed by declarative policy. Its README puts it plainly: agents are useful when they can read files, install packages, call APIs and use credentials, and OpenShell "gives them that capability without giving them unrestricted access to your data, secrets, or network. You declare what each agent can touch in a policy, and OpenShell enforces it." Agents such as OpenClaw, OpenCode and Codex run unmodified inside it.</p>
+          <p>It was announced at GTC on 16 March 2026 and declared broadly available on 28 September 2026. The repository on GitHub is licensed Apache 2.0, and the latest release at the time of writing is in the 0.1.x series (v0.1.5, 20 October 2026). It runs on Vera, Arm and Intel CPUs; the press release describes it as extendable to third-party platforms.</p>
+        </div>
+
+        <h3 class="subhead">Three components</h3>
+        <div class="cards cards-3">
+          <article class="card">
+            <span class="label">Control plane</span>
+            <h3>Gateway</h3>
+            <p>Manages the lifecycle and policy of many sandboxes so a fleet can be governed as a group. It checks user identity, stores sandbox state, delivers policy and settings, attaches credential providers, and is the only component that signs credentials and issues tokens.</p>
+            <p>It also runs the policy prover, which uses formal verification to flag risky changes an agent proposes, such as reaching a new host with credentials, a new HTTP method, or the cloud metadata endpoint. Any finding blocks auto-approval and waits for a human.</p>
+          </article>
+          <article class="card">
+            <span class="label">Untrusted side</span>
+            <h3>Sandbox</h3>
+            <p>Where the agent runs, with kernel-level controls over its filesystem and processes. Landlock confines file access to declared paths. seccomp filters system calls and, through user notification, intercepts connection attempts. The workload runs as one non-root identity with no Linux capabilities; the policy schema rejects root.</p>
+            <p>The sandbox has no network path except its protected channel to the Supervisor. On Docker and Podman the workload container has networking turned off; on Kubernetes a NetworkPolicy admits only the Supervisor service; in a microVM the guest has no network device.</p>
+          </article>
+          <article class="card">
+            <span class="label">Trusted side</span>
+            <h3>Supervisor</h3>
+            <p>Paired with each sandbox and running outside the agent workload, it is the enforcement point. Every outbound request is evaluated against policy: host, port, calling binary and, for REST, GraphQL, WebSocket, JSON-RPC and MCP endpoints, the method, operation or tool.</p>
+            <p>On allow, it opens the real connection and inserts the provider credential the agent never held. On deny, it returns a descriptive error so the agent can choose a different step, and logs the decision. If the Supervisor disconnects, the sandbox freezes the agent.</p>
+          </article>
+        </div>
+
+        <h3 class="subhead">One outbound request, end to end</h3>
+        <figure class="diagram-frame" aria-labelledby="fig-openshell-caption" data-walk>
+          <div class="viz-scroll" tabindex="0">
+            <svg viewBox="0 0 760 488" role="img" xmlns="http://www.w3.org/2000/svg" aria-labelledby="fig-openshell-caption">
+              <!-- Networks -->
+              <g class="calm-network-group" style="color: var(--cat-5)">
+                <rect class="calm-network" x="16" y="48" width="500" height="424" rx="12"/>
+                <rect class="calm-network-chip" x="28" y="60" width="118" height="22" rx="6"/>
+                <text class="calm-network-label" x="36" y="75">Host (CPU)</text>
+                <text class="calm-network-type" x="28" y="100">network · Linux host: Vera, Arm or x86</text>
+              </g>
+              <g class="calm-network-group" style="color: var(--cat-3)">
+                <rect class="calm-network" x="32" y="120" width="236" height="140" rx="12"/>
+                <rect class="calm-network-chip" x="44" y="132" width="86" height="22" rx="6"/>
+                <text class="calm-network-label" x="52" y="147">Sandbox</text>
+                <text class="calm-network-type" x="44" y="170">network · untrusted side</text>
+              </g>
+              <g class="calm-network-group">
+                <rect class="calm-network" x="540" y="120" width="204" height="140" rx="12"/>
+                <rect class="calm-network-chip" x="552" y="132" width="156" height="22" rx="6"/>
+                <text class="calm-network-label" x="560" y="147">External services</text>
+                <text class="calm-network-type" x="552" y="170">network · internet</text>
+              </g>
+
+              <!-- Non-flow relationship: operator applies policy (interacts, dashed) -->
+              <line class="flow" stroke-dasharray="6 6" x1="562" y1="322" x2="488" y2="322"/>
+
+              <!-- Flow step 1: agent -> supervisor -->
+              <g data-step="1" data-lanes="agent supervisor" data-note="The agent's binary calls connect() or asks for a DNS name. A seccomp user-notification filter stops the call; the sandbox process identifies the calling program from trusted /proc data and forwards the attempt over the mutually authenticated Sandbox Protocol. The workload has no other route out: its container has no network, or its guest has no network device.">
+                <line class="flow-ok" x1="230" y1="216" x2="330" y2="216" marker-end="url(#ah-ok)"/>
+                <rect class="calm-protocol-bg" x="256" y="196" width="48" height="16" rx="4"/>
+                <text class="calm-protocol" x="280" y="208">mTLS</text>
+                <circle class="calm-step-bg" cx="334" cy="184" r="10"/><text class="calm-step" x="334" y="188">1</text>
+              </g>
+              <!-- Flow step 2: supervisor -> approved endpoint -->
+              <g data-step="2" data-lanes="supervisor api" data-note="The Supervisor matches host, port and calling binary, then, because the endpoint is declared protocol: rest, the HTTP method and path against the policy, compiled to OPA/Rego. On allow it opens the real connection and inserts the GitHub token from the bound provider; the agent never held it. On deny it returns a descriptive error so the agent can pick another step.">
+                <line class="flow-ok" x1="488" y1="216" x2="562" y2="216" marker-end="url(#ah-ok)"/>
+                <rect class="calm-protocol-bg" x="494" y="196" width="62" height="16" rx="4"/>
+                <text class="calm-protocol" x="525" y="208">HTTPS 443</text>
+                <circle class="calm-step-bg" cx="566" cy="184" r="10"/><text class="calm-step" x="566" y="188">2</text>
+              </g>
+              <!-- Flow step 3: supervisor -> gateway -->
+              <g data-step="3" data-lanes="supervisor gateway" data-note="Allow or deny, the Supervisor pushes the decision to the Gateway over its own authenticated session, using a gateway token that is limited to fetching policy, pushing logs and relaying sessions. The same session delivers hot-reloaded network policy; filesystem and process rules only change on a new sandbox.">
+                <line class="flow" x1="409" y1="252" x2="409" y2="286" marker-end="url(#ah-mut)"/>
+                <rect class="calm-protocol-bg" x="418" y="261" width="36" height="16" rx="4"/>
+                <text class="calm-protocol" x="436" y="273">TLS</text>
+                <circle class="calm-step-bg" cx="334" cy="290" r="10"/><text class="calm-step" x="334" y="294">3</text>
+              </g>
+              <!-- Flow step 4: gateway -> audit log -->
+              <g data-step="4" data-lanes="gateway audit" data-note="The Gateway appends the event to the sandbox's audit trail in Open Cybersecurity Schema Framework (OCSF) 1.8.0 form: verdict, binary and PID, destination, policy, engine and reason. Operators or an AI approver review it with openshell logs. The sandbox cannot read or alter it.">
+                <line class="flow" x1="409" y1="358" x2="409" y2="380" marker-end="url(#ah-mut)"/>
+                <rect class="calm-protocol-bg" x="418" y="361" width="44" height="16" rx="4"/>
+                <text class="calm-protocol" x="440" y="373">OCSF</text>
+                <circle class="calm-step-bg" cx="334" cy="384" r="10"/><text class="calm-step" x="334" y="388">4</text>
+              </g>
+
+              <!-- Node cards -->
+              <g class="calm-node" data-lane="agent" transform="translate(76 184)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+                <text class="calm-node-type" x="27" y="19">system</text>
+                <text class="calm-node-name" x="10" y="40">Agent workload</text>
+                <text class="calm-node-detail" x="10" y="56">non-root · Landlock</text>
+              </g>
+              <g class="calm-node is-emphasis" data-lane="supervisor" transform="translate(334 184)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
+                <text class="calm-node-type" x="27" y="19">service</text>
+                <text class="calm-node-name" x="10" y="40">Supervisor</text>
+                <text class="calm-node-detail" x="10" y="56">policy · credentials</text>
+              </g>
+              <g class="calm-node" data-lane="gateway" transform="translate(334 290)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
+                <text class="calm-node-type" x="27" y="19">service</text>
+                <text class="calm-node-name" x="10" y="40">Gateway</text>
+                <text class="calm-node-detail" x="10" y="56">control plane · prover</text>
+              </g>
+              <g class="calm-node" data-lane="audit" transform="translate(334 384)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                <text class="calm-node-type" x="27" y="19">data-asset</text>
+                <text class="calm-node-name" x="10" y="40">Audit log</text>
+                <text class="calm-node-detail" x="10" y="56">OCSF 1.8.0 events</text>
+              </g>
+              <g class="calm-node" data-lane="api" transform="translate(566 184)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+                <text class="calm-node-type" x="27" y="19">system</text>
+                <text class="calm-node-name" x="10" y="40">Approved endpoint</text>
+                <text class="calm-node-detail" x="10" y="56">api.github.com:443</text>
+              </g>
+              <g class="calm-node" data-lane="operator" transform="translate(566 290)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <text class="calm-node-type" x="27" y="19">actor</text>
+                <text class="calm-node-name" x="10" y="40">Operator</text>
+                <text class="calm-node-detail" x="10" y="56">writes and approves policy</text>
+              </g>
+            </svg>
+          </div>
+          <div class="walk" role="group" aria-label="Walk through one outbound request">
+            <button type="button" class="walk-btn" data-walk-prev hidden>Back</button>
+            <button type="button" class="walk-btn is-primary" data-walk-next>Walk through</button>
+            <span class="walk-count" data-walk-count>4 steps</span>
+            <button type="button" class="walk-btn" data-walk-reset hidden>Show all</button>
+            <p class="walk-note" data-walk-note aria-live="polite">Press Walk through to follow one request from the agent's connect() call to the audit log.</p>
+          </div>
+          <figcaption id="fig-openshell-caption">CALM architecture: the agent's only way out of the sandbox is the Supervisor, which decides, connects, injects credentials and reports every decision to the Gateway's audit log. The dashed line is the operator applying policy.</figcaption>
+        </figure>
+        <details class="calm-model">
+          <summary>Read the architecture as CALM JSON</summary>
+          <p>The model the diagram above is drawn from: its nodes, relationships and the one flow. It validates against the CALM 1.2 schema with <code>calm validate</code>.</p>
+          <div class="code-block">
+            <div class="code-title"><span>openshell-request.calm.json</span><button type="button" class="copy-btn" aria-label="Copy CALM JSON">Copy</button></div>
+            <pre tabindex="0"><code id="calm-model">{
+  "$schema": "https://calm.finos.org/release/1.2/meta/calm.json",
+  "metadata": { "title": "One outbound request from an OpenShell sandbox" },
+  "nodes": [
+    { "unique-id": "host", "node-type": "network", "name": "Host (CPU)", "description": "Linux host running the OpenShell runtime: Vera, Arm or x86" },
+    { "unique-id": "sandbox", "node-type": "network", "name": "Sandbox", "description": "The untrusted side: agent workload and openshell-sandbox process, with no network device except the Supervisor channel" },
+    { "unique-id": "external", "node-type": "network", "name": "External services", "description": "Internet endpoints the policy may allow" },
+    { "unique-id": "agent", "node-type": "system", "name": "Agent workload", "description": "Any agent running unmodified as a non-root process under Landlock and seccomp" },
+    { "unique-id": "supervisor", "node-type": "service", "name": "Supervisor", "description": "Trusted enforcement point paired with the sandbox: evaluates policy, resolves DNS, opens approved connections, inserts credentials" },
+    { "unique-id": "gateway", "node-type": "service", "name": "Gateway", "description": "Control plane: sandbox state, policy, providers, token signing, policy prover" },
+    { "unique-id": "audit", "node-type": "data-asset", "name": "Audit log", "description": "OCSF 1.8.0 events for every allow and deny, retained by the gateway" },
+    {
+      "unique-id": "api", "node-type": "system", "name": "Approved endpoint", "description": "An endpoint the policy allows, here the GitHub REST API read-only",
+      "interfaces": [{ "unique-id": "api-https", "host": "api.github.com", "port": 443 }]
+    },
+    { "unique-id": "operator", "node-type": "actor", "name": "Operator", "description": "The person who writes policy and approves changes" }
+  ],
+  "relationships": [
+    {
+      "unique-id": "agent-to-supervisor", "description": "Intercepted connect() and DNS requests forwarded over the mutually authenticated Sandbox Protocol with the calling binary's identity", "protocol": "mTLS",
+      "relationship-type": { "connects": { "source": { "node": "agent" }, "destination": { "node": "supervisor" } } }
+    },
+    {
+      "unique-id": "supervisor-to-api", "description": "Approved connection opened by the Supervisor with the provider credential inserted", "protocol": "HTTPS",
+      "relationship-type": { "connects": { "source": { "node": "supervisor" }, "destination": { "node": "api", "interfaces": ["api-https"] } } }
+    },
+    {
+      "unique-id": "supervisor-to-gateway", "description": "Supervisor dials out to the Gateway: fetch policy, push logs, relay sessions, authenticated with a gateway JWT", "protocol": "TLS",
+      "relationship-type": { "connects": { "source": { "node": "supervisor" }, "destination": { "node": "gateway" } } }
+    },
+    {
+      "unique-id": "gateway-to-audit", "description": "Gateway appends OCSF events to the sandbox's audit trail",
+      "relationship-type": { "connects": { "source": { "node": "gateway" }, "destination": { "node": "audit" } } }
+    },
+    {
+      "unique-id": "operator-applies-policy", "description": "The operator applies YAML policy and approves proposed changes through the Gateway",
+      "relationship-type": { "interacts": { "actor": "operator", "nodes": ["gateway"] } }
+    },
+    {
+      "unique-id": "host-deployments", "description": "Nodes on the host",
+      "relationship-type": { "deployed-in": { "container": "host", "nodes": ["sandbox", "supervisor", "gateway", "audit"] } }
+    },
+    {
+      "unique-id": "sandbox-deployments", "description": "Nodes inside the sandbox boundary",
+      "relationship-type": { "deployed-in": { "container": "sandbox", "nodes": ["agent"] } }
+    },
+    {
+      "unique-id": "external-deployments", "description": "Nodes outside the host",
+      "relationship-type": { "deployed-in": { "container": "external", "nodes": ["api"] } }
+    }
+  ],
+  "flows": [
+    {
+      "unique-id": "one-outbound-request", "name": "One outbound request", "description": "An agent's connection attempt from interception to audit record",
+      "transitions": [
+        { "relationship-unique-id": "agent-to-supervisor", "sequence-number": 1, "description": "seccomp user notification stops the connect(); the sandbox process identifies the binary and forwards the attempt to the Supervisor", "direction": "source-to-destination" },
+        { "relationship-unique-id": "supervisor-to-api", "sequence-number": 2, "description": "The Supervisor matches host, port, binary and HTTP method against policy; on allow it opens the connection with the provider credential inserted", "direction": "source-to-destination" },
+        { "relationship-unique-id": "supervisor-to-gateway", "sequence-number": 3, "description": "The decision is pushed to the Gateway over the Supervisor's authenticated session", "direction": "source-to-destination" },
+        { "relationship-unique-id": "gateway-to-audit", "sequence-number": 4, "description": "The Gateway appends an OCSF event with verdict, binary, destination, policy, engine and reason", "direction": "source-to-destination" }
+      ]
+    }
+  ]
+}</code></pre>
+          </div>
+        </details>
+
+        <h3 class="subhead">A per-agent policy</h3>
+        <div class="prose stack">
+          <p>Policy is a YAML document per sandbox, version-controlled like any other configuration, and compiled by OpenShell to OPA/Rego for evaluation. It has two halves. The static half (filesystem, Landlock mode, process identity) is fixed when the sandbox starts and needs a new sandbox to change. The live half (<code>network_policies</code>, <code>network_middlewares</code>) can be hot-reloaded on a running sandbox, and every revision is tracked. Anything not listed is denied: unlisted paths are inaccessible, undeclared destinations are blocked.</p>
+          <p>The example below scopes one agent to a workspace, read-only GitHub access through <code>curl</code> and <code>gh</code> with a bound token, and two tools on an MCP server. It is adapted from the field names and examples in NVIDIA's policy schema reference for v0.1.x; check that reference before using it, because the schema is pre-1.0 and moves.</p>
+        </div>
+        <div class="code-block" style="margin-top: var(--space-4)">
+          <div class="code-title"><span>policy.yaml &middot; illustrative, adapted from the OpenShell v0.1.x schema reference</span><button type="button" class="copy-btn" aria-label="Copy policy YAML">Copy</button></div>
+          <pre tabindex="0"><code><span class="k">version</span>: 1
+
+<span class="c"># Static: fixed when the sandbox starts</span>
+<span class="k">filesystem_policy</span>:
+  <span class="k">include_workdir</span>: true            <span class="c"># the working directory becomes read_write</span>
+  <span class="k">read_only</span>:  [/usr, /lib, /etc]    <span class="c"># everything not listed is inaccessible</span>
+  <span class="k">read_write</span>: [/tmp]
+<span class="k">landlock</span>:
+  <span class="k">compatibility</span>: hard_requirement   <span class="c"># refuse to start if Landlock cannot be applied</span>
+<span class="k">process</span>:
+  <span class="k">run_as_user</span>: sandbox              <span class="c"># numeric UIDs allowed; root is rejected</span>
+
+<span class="c"># Live: hot-reloadable on a running sandbox, every revision tracked</span>
+<span class="k">network_policies</span>:
+  <span class="k">github_api</span>:
+    <span class="k">name</span>: github-api-readonly
+    <span class="k">endpoints</span>:
+      - <span class="k">host</span>: api.github.com
+        <span class="k">port</span>: 443
+        <span class="k">protocol</span>: rest                <span class="c"># inspect HTTP; also websocket, graphql, mcp, json-rpc, tcp</span>
+        <span class="k">enforcement</span>: enforce          <span class="c"># default is audit: log the violation but allow it</span>
+        <span class="k">access</span>: read-only             <span class="c"># GET, HEAD, OPTIONS only</span>
+        <span class="k">credential_binding</span>:
+          <span class="k">provider</span>: github            <span class="c"># Supervisor inserts the token; the agent never sees it</span>
+    <span class="k">binaries</span>:
+      - <span class="k">path</span>: /usr/bin/curl
+      - <span class="k">path</span>: /usr/bin/gh
+
+  <span class="k">issue_tracker_mcp</span>:
+    <span class="k">endpoints</span>:
+      - <span class="k">host</span>: mcp.tracker.example
+        <span class="k">port</span>: 443
+        <span class="k">protocol</span>: mcp
+        <span class="k">enforcement</span>: enforce
+        <span class="k">rules</span>:
+          - <span class="k">allow</span>:
+              <span class="k">method</span>: initialize
+          - <span class="k">allow</span>:
+              <span class="k">method</span>: notifications/initialized
+          - <span class="k">allow</span>:
+              <span class="k">method</span>: tools/call
+              <span class="k">tool</span>:
+                <span class="k">any</span>: [search_issues, read_issue]
+        <span class="k">deny_rules</span>:                     <span class="c"># deny wins over allow</span>
+          - <span class="k">method</span>: tools/call
+            <span class="k">tool</span>: delete_issue
+    <span class="k">binaries</span>:
+      - <span class="k">path</span>: /usr/local/bin/agent</code></pre>
+        </div>
+
+        <div class="prose stack" style="margin-top: var(--space-5)">
+          <p>Three things to notice. Rules are scoped to <em>binaries</em> as well as hosts, so a stray shell command cannot borrow the agent binary's allowances. Access presets translate to protocol semantics: <code>read-only</code> means <code>GET</code>, <code>HEAD</code> and <code>OPTIONS</code> for REST, <code>query</code> only for GraphQL, upgrade-only for WebSocket. And the schema refuses some destinations outright regardless of policy: loopback, link-local, the unspecified address, the cloud metadata address <code>169.254.169.254</code>, and the Kubernetes control-plane ports 2379, 2380, 6443, 10250 and 10255.</p>
+        </div>
+
+        <h3 class="subhead">The allow/deny audit log</h3>
+        <div class="prose stack">
+          <p>Every sandbox produces a log of network connections, process lifecycle events, filesystem policy decisions and configuration changes. Security-relevant events are structured as OCSF 1.8.0 event classes, with a one-line shorthand for humans and agents to scan. A denial names the binary and PID, the destination, the matched policy, the engine and the reason; the agent is told why in its own error so it can adjust. Logs are retained by the self-hosted Gateway, outside the sandbox, and queried with the CLI.</p>
+        </div>
+        <div class="code-block" style="margin-top: var(--space-4)">
+          <div class="code-title"><span>openshell logs policy-demo --since 5m &middot; shorthand OCSF lines, from the OpenShell logging documentation</span><button type="button" class="copy-btn" aria-label="Copy log example">Copy</button></div>
+          <pre tabindex="0"><code>2026-04-01T04:04:32.690Z OCSF NET:OPEN [MED] DENIED  /usr/bin/curl(64) -&gt; httpbin.org:443 [policy:- engine:opa] [reason:no matching policy]
+2026-04-01T04:05:10.114Z OCSF NET:OPEN [LOW] ALLOWED /usr/bin/curl(71) -&gt; api.github.com:443 [policy:github-api-readonly engine:opa]</code></pre>
+        </div>
+        <p class="small muted" style="margin-top: var(--space-3)">The first line is quoted from NVIDIA's documentation. The second is an illustrative allow line in the same format.</p>
+
+        <details class="deeper" style="margin-top: var(--space-6)">
+          <summary>
+            <!-- Lucide: chevron-right -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            <span><span class="label">Go deeper</span> Kernel mechanics, trust split and what the Supervisor can see</span>
+          </summary>
+          <div class="deeper-body">
+            <p><strong>Landlock</strong> is a Linux security module that lets an unprivileged process restrict its own filesystem access and that of its children, irrevocably. OpenShell requires Landlock ABI version 3 or newer, which arrived in Linux 6.2; a <code>best_effort</code> policy starts anyway and logs a high-severity finding if the rules cannot be applied, while <code>hard_requirement</code> fails closed. Landlock also protects the sandbox's private channel and bootstrap files from the workload.</p>
+            <p><strong>seccomp user notification</strong> is the trick that makes the network path mediated rather than merely blocked. A seccomp filter on the workload pauses system calls that open TCP connections or send DNS queries and hands them to a supervising process. The sandbox process reads the calling executable from trusted <code>/proc</code> data and forwards the request to the Supervisor; when the Supervisor approves, the opened socket is passed back into the workload with the kernel's <code>SECCOMP_IOCTL_NOTIF_ADDFD</code> operation. The support matrix lists nested user-notification filters, atomic <code>ADDFD</code>, same-UID task-memory reads and loopback device binding as hard requirements, probed before the workload starts.</p>
+            <p><strong>Identity and capabilities.</strong> The workload runs as one non-root user with no Linux capabilities, and the policy schema accepts only UIDs from 1 upwards. <code>sudo</code> and setuid paths therefore have nothing to grant. This is the privilege-escalation defence; seccomp's role in OpenShell's documentation is network mediation and syscall filtering rather than a dedicated anti-escalation filter.</p>
+            <p><strong>Trust split.</strong> Trusted: Supervisor, Gateway, policy engine. Untrusted: the agent and the <code>openshell-sandbox</code> process beside it. The sandbox holds no gateway signing key, no gateway token and no provider credentials. The Supervisor dials into the workload over mutual TLS plus a sandbox JWT that the sandbox can verify but not mint; tokens and certificates are bound to one sandbox and one run, and restarting invalidates them. Only the same Supervisor process can reconnect; a new one cannot take over a running sandbox.</p>
+            <p><strong>What the Supervisor inspects.</strong> For endpoints declared with a request protocol, it terminates TLS and reads REST methods and paths, WebSocket upgrades and client text, GraphQL operation types and names, JSON-RPC and MCP methods and tool names. MCP tool <em>arguments</em> are not matched. An endpoint can opt out with <code>tls: skip</code>, in which case nothing above layer 4 is inspected.</p>
+            <p><strong>Agent-proposed changes.</strong> With the policy advisor enabled, an agent that hits a denial can propose a narrow addition. The Gateway's policy prover formally verifies what the change would newly allow; new credentialed reach, new HTTP methods or metadata-endpoint access block auto-approval and queue the proposal for a human. The agent cannot approve its own request. The prover also ships as <code>openshell-prover</code> for checking policies in CI.</p>
+          </div>
+        </details>
+
+        <aside class="callout" style="margin-top: var(--space-6)">
+          <h3>Stopping here is a legitimate design</h3>
+          <p>Everything in this section runs on a standard Linux server with no NVIDIA hardware. NVIDIA's own launch post describes Sentry as "an additional, independent layer" that organisations <em>can</em> run alongside OpenShell. If your threat model does not include an attacker gaining root on the host, OpenShell alone already gives you default-deny networking, credential isolation, protocol-aware policy and a complete audit trail.</p>
+        </aside>
+      </div>
+    </section>
+    <!-- 04 ---------------------------------------------------------------- -->
+    <section id="dpu" aria-labelledby="dpu-title">
+      <div class="container content">
+        <div class="section-head">
+          <span class="section-num">04 &middot; Layer 2</span>
+          <h2 id="dpu-title">BlueField-4 DPU and NVIDIA Sentry: hardware enforcement</h2>
+          <p><span class="tag accent">Reference system design</span> <span class="tag">Requires BlueField-4 DPUs</span> <span class="tag">Licensing unpublished</span> <span class="tag">Planned availability: early 2027 (NVIDIA)</span></p>
+        </div>
+
+        <div class="prose stack">
+          <h3>What a DPU is</h3>
+          <p>A data processing unit is a complete computer that lives on the network card. BlueField-4 pairs a 64-core Arm CPU of the Grace family with the ConnectX-9 network controller, has its own memory and runs its own operating system. It connects to the host over PCI Express and to the fabric at up to 800 Gb/s. NVIDIA's description of the product category is that a DPU exists to "offload, accelerate, and isolate infrastructure services from the host": networking, storage and security work that used to burn host CPU cycles moves onto the card.</p>
+          <p>The word that matters for this page is <em>isolate</em>. The DPU is a separate trust domain. The host sees it as a network device; it does not get a shell on it, cannot write to its memory, and cannot change its firewall rules. NVIDIA markets BlueField as "a hardware-isolated, host-independent security domain that operates outside the agent and host software it protects". That property existed before agents; Sentry is NVIDIA applying it to them. BlueField-4 was announced at GTC Washington in October 2025 and ships in Vera Rubin systems in 2026.</p>
+        </div>
+
+        <figure class="diagram-frame" aria-labelledby="fig-dpu-caption" style="margin-top: var(--space-6)">
+          <div class="viz-scroll" tabindex="0">
+            <svg viewBox="0 0 760 260" role="img" xmlns="http://www.w3.org/2000/svg" aria-labelledby="fig-dpu-caption">
+              <!-- Host -->
+              <g style="color: var(--cat-5)">
+                <rect class="viz-zone" x="16" y="20" width="254" height="220" rx="12"/>
+              </g>
+              <text class="viz-title" x="32" y="50">Host server</text>
+              <text class="viz-text" x="32" y="72">Trust domain A</text>
+              <rect class="viz-box" x="32" y="92" width="222" height="34" rx="6"/>
+              <text class="viz-text strong" x="44" y="114">CPU: NVIDIA Vera, Arm or x86</text>
+              <rect class="viz-box" x="32" y="134" width="222" height="34" rx="6"/>
+              <text class="viz-text" x="44" y="156">Host OS, hypervisor, containers</text>
+              <rect class="viz-box" x="32" y="176" width="222" height="34" rx="6"/>
+              <text class="viz-text" x="44" y="198">Agent sandboxes + OpenShell</text>
+              <!-- PCIe -->
+              <line class="flow" x1="276" y1="130" x2="304" y2="130" marker-start="url(#ah-mut)" marker-end="url(#ah-mut)"/>
+              <rect class="viz-label-bg" x="273" y="100" width="34" height="16" rx="4"/>
+              <text class="viz-label" x="290" y="112">PCIe</text>
+              <!-- DPU -->
+              <g style="color: var(--cat-2)">
+                <rect class="viz-zone" x="310" y="20" width="260" height="220" rx="12"/>
+              </g>
+              <text class="viz-title" x="326" y="50">BlueField-4 DPU, on the NIC</text>
+              <text class="viz-text" x="326" y="72">Trust domain B</text>
+              <rect class="viz-box is-emphasis" x="326" y="92" width="228" height="34" rx="6"/>
+              <text class="viz-text strong" x="338" y="114">64 Arm cores, own RAM, own OS</text>
+              <rect class="viz-box is-emphasis" x="326" y="134" width="228" height="34" rx="6"/>
+              <text class="viz-text" x="338" y="156">DOCA: Flow, Tower, Argus</text>
+              <rect class="viz-box is-emphasis" x="326" y="176" width="228" height="34" rx="6"/>
+              <text class="viz-text" x="338" y="198">Sentry: identity, detection, cut-off</text>
+              <!-- Ethernet -->
+              <line class="flow" x1="578" y1="130" x2="652" y2="130" marker-start="url(#ah-mut)" marker-end="url(#ah-mut)"/>
+              <rect class="viz-label-bg" x="584" y="100" width="62" height="16" rx="4"/>
+              <text class="viz-label" x="615" y="112">800 Gb/s</text>
+              <!-- Network -->
+              <rect class="viz-zone" x="660" y="20" width="84" height="220" rx="12"/>
+              <text class="viz-title" x="672" y="50">Network</text>
+              <text class="viz-text" x="672" y="114">Model</text>
+              <text class="viz-text" x="672" y="130">endpoint</text>
+              <text class="viz-text" x="672" y="156">Tools and</text>
+              <text class="viz-text" x="672" y="172">APIs</text>
+              <text class="viz-text" x="672" y="198">Internet</text>
+            </svg>
+          </div>
+          <figcaption id="fig-dpu-caption">Every packet between the host and the world crosses the DPU, which has its own processor, memory and operating system. The host reaches it only as a PCIe device.</figcaption>
+        </figure>
+
+        <div class="prose stack" style="margin-top: var(--space-7)">
+          <h3>Why "the path to the model is the control point"</h3>
+          <p>An agent cannot think locally. Every step in its loop is a round trip to a model: send the context, receive the next action. In a Vera Rubin system, NVIDIA says, each compute tray includes a BlueField-4 DPU "on the node's only path to the model". A proxy on that path therefore sees every decision the agent makes, as it is being made, in a place the agent cannot modify. NVIDIA's launch post calls it the "best observation point" and notes that with open models the reasoning is visible as well as the final tool call.</p>
+          <p>Concretely, model traffic is proxied through DOCA Tower on the DPU. It terminates TLS using in-silicon acceleration, so the request to the model and the model's response are readable: the prompt, the tool calls the model asks for, and, where the model exposes them, its reasoning traces. Agent-to-agent (A2A) and MCP traffic are inspected the same way. This is what lets Sentry judge <em>what the agent is about to do</em> rather than only where packets are going, and judge it from outside the host.</p>
+
+          <h3>Out-of-band enforcement built on DOCA</h3>
+          <p>DOCA is NVIDIA's software platform for programming BlueField. The 28 September press release says it gives Sentry the ability to "inspect agent requests and responses, provide attested telemetry, verify agent identity, and enforce zero-trust access policies" for data, tools, APIs and services. The 21 October technical post names the pieces:</p>
+          <ul>
+            <li><strong>DOCA Flow</strong>: a per-agent layer-4 firewall accelerated in silicon. It blocks connections to unauthorised destinations and forwards permitted traffic to DOCA Tower.</li>
+            <li><strong>DOCA Tower</strong>: the layer-7 transparent proxy and AI security gateway, built on Envoy, with TLS termination, authorisation and policy evaluation in Open Policy Agent (OPA). NVIDIA states it is compatible with OpenShell policies, so the network rules an operator wrote for the Supervisor can be extended into the DPU.</li>
+            <li><strong>DOCA Argus</strong>: agentless, real-time introspection of host memory from the DPU. It maps containers to pods and sandboxes to microVMs and tracks processes and libraries by hash, without running anything on the host.</li>
+            <li><strong>Identity</strong>: DOCA Tower integrates with SPIFFE/SPIRE for verifiable workload identity. Identity says who is asking; authorisation policy says what that identity may do; Argus adds evidence about the execution environment.</li>
+            <li><strong>Attested telemetry</strong>: in NVIDIA's words, "attestation provides verifiable evidence of telemetry's source and integrity". Records are produced in the DPU's trust domain and described as tamper-evident. Whether they are cryptographically signed, and against what root of trust, is not specified in the published material.</li>
+            <li><strong>Quarantine</strong>: when policy determines that an agent has moved outside its boundary, Sentry "quarantines and stops it in milliseconds". <span class="tag">NVIDIA claim</span> No benchmark, test conditions or definition of "stopped" have been published; the mechanism described is the DOCA Flow firewall dropping the agent's flows.</li>
+          </ul>
+          <p>"Out-of-band" here means two things. Enforcement does not depend on the host's cooperation: nothing on the host has to be running, honest or uncompromised for the DPU to drop a flow. And detection can run beside the traffic rather than inside the request path, so a slow classifier does not have to add latency to every model call.</p>
+        </div>
+
+        <details class="deeper" style="margin-top: var(--space-6)">
+          <summary>
+            <!-- Lucide: chevron-right -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            <span><span class="label">Go deeper</span> DOCA components, detection pipeline and what NVIDIA has not said</span>
+          </summary>
+          <div class="deeper-body">
+            <p><strong>Pipeline.</strong> NVIDIA's figures show DOCA Tower submitting inspected agent-to-model traffic, inline, to a "Specialized Module for Agent Misbehavior Detection"; harmful content is blocked at the proxy. In parallel, Morpheus, NVIDIA's GPU-accelerated security framework, runs graph-neural-network autoencoders over NetFlow for anomaly detection. Argus introspection, the policy engine and continuous runtime evaluation feed detections and response actions to a partner XDR platform. Argus-detected deviations are described as able to trigger "millisecond-scale in-silicon containment".</p>
+            <p><strong>Inspection scope.</strong> Requests and responses between agent and model, A2A and MCP traffic. Detection and redaction of personal data and secrets such as API keys, tokens and passwords. Classification of behaviour "using tool calls and available reasoning traces", inline or out of band. A planned plugin will expose agent communications for deeper analysis of reasoning traces.</p>
+            <p><strong>Policy evaluation.</strong> OPA on the DPU, which NVIDIA says can evaluate a request in under a millisecond depending on policy complexity. This is the only latency figure published.</p>
+            <p><strong>Status.</strong> DOCA Flow, DOCA Argus and OVS-DOCA are available now for experimentation. NVIDIA Sentry itself has "planned availability early next year", that is early 2027. The 28 September post says that for organisations already on Vera systems with BlueField-4, enabling the protections is "just a software update". Treat both statements as forward-looking; NVIDIA's own release carries the usual when-and-if-available disclaimer.</p>
+            <p><strong>Not stated anywhere in the published material:</strong> whether Sentry's software is or will be open source; how quarantine is defined and measured; end-to-end latency added by TLS termination and layer-7 inspection on the DPU; how certificate pinning in agent frameworks interacts with a transparent TLS proxy; who administers DPU policy in a hosted environment and how that is separated from host administration.</p>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- 05 ---------------------------------------------------------------- -->
+    <section id="kill-switch" aria-labelledby="kill-title">
+      <div class="container content">
+        <div class="section-head">
+          <span class="section-num">05 &middot; The kill switch</span>
+          <h2 id="kill-title">The kill switch, step by step</h2>
+          <p>Six stages from an agent's decision to a record of its quarantine. Click a stage in the diagram or in the list beneath it for a plain-English explanation and a note on why the agent cannot switch that stage off. The picture is a CALM model; the JSON is under the figure.</p>
+        </div>
+
+        <figure class="diagram-frame" aria-labelledby="fig-kill-caption" data-walk data-walk-interactive>
+          <div class="viz-scroll" tabindex="0">
+            <svg viewBox="0 0 760 330" role="group" xmlns="http://www.w3.org/2000/svg" aria-labelledby="fig-kill-caption">
+              <!-- Networks -->
+              <g class="calm-network-group" style="color: var(--cat-5)">
+                <rect class="calm-network" x="16" y="48" width="224" height="262" rx="12"/>
+                <rect class="calm-network-chip" x="28" y="60" width="160" height="22" rx="6"/>
+                <text class="calm-network-label" x="36" y="75">Host trust domain</text>
+                <text class="calm-network-type" x="28" y="100">network · Vera CPU node</text>
+              </g>
+              <g class="calm-network-group" style="color: var(--cat-2)">
+                <rect class="calm-network" x="272" y="48" width="224" height="262" rx="12"/>
+                <rect class="calm-network-chip" x="284" y="60" width="156" height="22" rx="6"/>
+                <text class="calm-network-label" x="292" y="75">DPU trust domain</text>
+                <text class="calm-network-type" x="284" y="100">network · BlueField-4 on the NIC</text>
+              </g>
+              <g class="calm-network-group">
+                <rect class="calm-network" x="528" y="48" width="216" height="142" rx="12"/>
+                <rect class="calm-network-chip" x="540" y="60" width="128" height="22" rx="6"/>
+                <text class="calm-network-label" x="548" y="75">Model serving</text>
+                <text class="calm-network-type" x="540" y="100">network · Vera Rubin</text>
+              </g>
+
+              <!-- Stage 1: agent -> supervisor -->
+              <g data-step="1" data-lanes="agent supervisor" role="button" tabindex="0" aria-label="Stage 1: agent issues an action"
+                 data-title="Agent issues an action"
+                 data-note="The model has told the agent to do something: call a tool, fetch a page, or ask the model again. Inside the sandbox that is a system call, and seccomp hands it to the sandbox process, which forwards it with the calling binary's identity to the OpenShell Supervisor. There is no other way out of the sandbox."
+                 data-why="The agent runs as a non-root process with no Linux capabilities, under a Landlock ruleset and a seccomp filter it cannot remove. Its container has no network device, or its microVM guest has no NIC. Turning the fence off would require privileges the process does not have.">
+                <line class="flow-ok" x1="127" y1="216" x2="127" y2="178" marker-end="url(#ah-ok)"/>
+                <rect class="calm-protocol-bg" x="136" y="189" width="44" height="16" rx="4"/>
+                <text class="calm-protocol" x="158" y="201">mTLS</text>
+                <circle class="calm-step-bg" cx="52" cy="110" r="10"/><text class="calm-step" x="52" y="114">1</text>
+              </g>
+              <!-- Stage 2: supervisor -> DPU proxy -->
+              <g data-step="2" data-lanes="supervisor dpu-proxy" role="button" tabindex="0" aria-label="Stage 2: supervisor policy check"
+                 data-title="Supervisor policy check"
+                 data-note="The Supervisor evaluates the request against the sandbox's policy: host, port, binary, and for an inference or tool endpoint the method or tool name. A denial is logged and returned to the agent as a descriptive error. An allowed request is opened by the Supervisor with the bound credential inserted, and because the node's only path to the model runs through the BlueField-4, the connection physically leaves the host via the DPU."
+                 data-why="The Supervisor runs outside the workload, in its own container, pod or host process, and holds the credentials the agent never sees. The agent can only talk to it over the mutually authenticated Sandbox Protocol, and only to ask. If the channel drops, the sandbox freezes the agent rather than letting it proceed.">
+                <line class="flow-ok" x1="206" y1="142" x2="304" y2="142" marker-end="url(#ah-ok)"/>
+                <rect class="calm-protocol-bg" x="232" y="122" width="48" height="16" rx="4"/>
+                <text class="calm-protocol" x="256" y="134">HTTPS</text>
+                <circle class="calm-step-bg" cx="308" cy="110" r="10"/><text class="calm-step" x="308" y="114">2</text>
+              </g>
+              <!-- Stage 3: DPU proxy -> model -->
+              <g data-step="3" data-lanes="dpu-proxy model" role="button" tabindex="0" aria-label="Stage 3: DPU proxy observes model traffic"
+                 data-title="DPU proxy observes model traffic"
+                 data-note="On the DPU, DOCA Flow checks the destination against a per-agent layer-4 firewall and forwards permitted traffic to DOCA Tower. Tower terminates TLS with in-silicon acceleration, verifies the agent's SPIFFE identity, evaluates OPA policy, and inspects the request and the response: the prompt, the tool calls the model asks for and, where available, its reasoning. Then it forwards the request to the model."
+                 data-why="The proxy runs on the DPU's own processor and operating system. The host sees the card as a PCIe device and has no shell, no memory write path and no management access to its rules. Nothing the agent does on the host, including gaining root, changes what the DPU inspects or enforces.">
+                <line class="flow-ok" x1="462" y1="142" x2="556" y2="142" marker-end="url(#ah-ok)"/>
+                <rect class="calm-protocol-bg" x="486" y="122" width="48" height="16" rx="4"/>
+                <text class="calm-protocol" x="510" y="134">HTTPS</text>
+                <circle class="calm-step-bg" cx="560" cy="110" r="10"/><text class="calm-step" x="560" y="114">3</text>
+              </g>
+              <!-- Stage 4: DPU proxy -> Sentry -->
+              <g data-step="4" data-lanes="dpu-proxy sentry" role="button" tabindex="0" aria-label="Stage 4: anomaly or boundary violation detected"
+                 data-title="Boundary violation detected"
+                 data-note="Sentry's detection runs beside the traffic: specialised models classify the tool calls and reasoning traces, the policy engine compares the request with the agent's delegated authority, DOCA Argus adds evidence from host memory about which processes and libraries are actually running. A tool call outside scope, a secret in the payload, an identity that does not match the sandbox, or a process that should not exist is a violation."
+                 data-why="Detection consumes the DPU's own view of the traffic and of host memory. The agent cannot edit the copy of the request the proxy saw, cannot forge a SPIFFE identity it was not issued, and cannot hide a process from an introspector that reads physical memory from outside the operating system.">
+                <line class="flow" x1="383" y1="178" x2="383" y2="216" marker-end="url(#ah-mut)"/>
+                <rect class="calm-protocol-bg" x="392" y="189" width="56" height="16" rx="4"/>
+                <text class="calm-protocol" x="420" y="201">inspect</text>
+                <circle class="calm-step-bg" cx="308" cy="220" r="10"/><text class="calm-step" x="308" y="224">4</text>
+              </g>
+              <!-- Stage 5: Sentry quarantines agent -->
+              <g data-step="5" data-lanes="sentry agent" role="button" tabindex="0" aria-label="Stage 5: Sentry quarantines the agent at the network level"
+                 data-title="Sentry quarantines the agent"
+                 data-note="Sentry has the DPU firewall drop the agent's flows. The agent's next model call never leaves the node, so the loop that drives it stalls; tool and API calls are cut the same way. NVIDIA describes this as quarantining and stopping the agent in milliseconds, a claim for which no benchmark or definition has been published. The process on the host may still be running; what it has lost is every path to anything."
+                 data-why="The block is applied in the network card's data path, not on the host. Killing the Supervisor, stopping the host's log shipper or rewriting its routing tables does not restore connectivity, because the host was never in the enforcement path. The host could only regain access if the DPU were reprogrammed, and the host has no interface to do that.">
+                <line class="flow-bad" x1="304" y1="252" x2="206" y2="252" marker-end="url(#ah-bad)"/>
+                <rect class="calm-protocol-bg" x="218" y="232" width="74" height="16" rx="4"/>
+                <text class="calm-protocol" x="255" y="244">quarantine</text>
+                <circle class="calm-step-bg" cx="52" cy="220" r="10"/><text class="calm-step" x="52" y="224">5</text>
+              </g>
+              <!-- Stage 6: Sentry -> SIEM -->
+              <g data-step="6" data-lanes="sentry siem" role="button" tabindex="0" aria-label="Stage 6: tamper-evident record emitted"
+                 data-title="Tamper-evident record emitted"
+                 data-note="Sentry emits a record of the inspected communication and the decision, with attestation of its source and integrity, to the operator's XDR or SIEM platform or security data lake. The record exists outside both the agent's and the host's reach, so the investigation that follows starts from evidence the agent could not touch."
+                 data-why="The record is produced in the DPU trust domain and leaves the node through the DPU's own network path. Even an agent with root on the host cannot delete, edit or suppress it, because it never passed through host storage or host software.">
+                <line class="flow-ok" x1="462" y1="252" x2="556" y2="252" marker-end="url(#ah-ok)"/>
+                <rect class="calm-protocol-bg" x="486" y="232" width="48" height="16" rx="4"/>
+                <text class="calm-protocol" x="510" y="244">HTTPS</text>
+                <circle class="calm-step-bg" cx="560" cy="220" r="10"/><text class="calm-step" x="560" y="224">6</text>
+              </g>
+
+              <!-- Node cards -->
+              <g class="calm-node" data-lane="supervisor" transform="translate(52 110)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
+                <text class="calm-node-type" x="27" y="19">service</text>
+                <text class="calm-node-name" x="10" y="40">OpenShell Supervisor</text>
+                <text class="calm-node-detail" x="10" y="56">policy check · credentials</text>
+              </g>
+              <g class="calm-node" data-lane="agent" transform="translate(52 220)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+                <text class="calm-node-type" x="27" y="19">system</text>
+                <text class="calm-node-name" x="10" y="40">Agent sandbox</text>
+                <text class="calm-node-detail" x="10" y="56">agent + kernel controls</text>
+              </g>
+              <g class="calm-node" data-lane="dpu-proxy" transform="translate(308 110)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
+                <text class="calm-node-type" x="27" y="19">service</text>
+                <text class="calm-node-name" x="10" y="40">DPU proxy</text>
+                <text class="calm-node-detail" x="10" y="56">DOCA Flow + Tower</text>
+              </g>
+              <g class="calm-node is-emphasis" data-lane="sentry" transform="translate(308 220)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
+                <text class="calm-node-type" x="27" y="19">service</text>
+                <text class="calm-node-name" x="10" y="40">NVIDIA Sentry</text>
+                <text class="calm-node-detail" x="10" y="56">detection · identity</text>
+              </g>
+              <g class="calm-node" data-lane="model" transform="translate(560 110)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+                <text class="calm-node-type" x="27" y="19">system</text>
+                <text class="calm-node-name" x="10" y="40">Model endpoint</text>
+                <text class="calm-node-detail" x="10" y="56">inference on Vera Rubin</text>
+              </g>
+              <g class="calm-node" data-lane="siem" transform="translate(560 220)">
+                <rect class="calm-node-box" width="150" height="64" rx="8"/>
+                <svg class="calm-node-icon" x="10" y="9" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></svg>
+                <text class="calm-node-type" x="27" y="19">database</text>
+                <text class="calm-node-name" x="10" y="40">XDR / SIEM</text>
+                <text class="calm-node-detail" x="10" y="56">attested records</text>
+              </g>
+            </svg>
+          </div>
+          <ol class="stage-list" aria-label="Stages">
+            <li><button type="button" class="stage-btn" data-walk-go="1"><span class="n" aria-hidden="true">1</span>Agent issues action</button></li>
+            <li><button type="button" class="stage-btn" data-walk-go="2"><span class="n" aria-hidden="true">2</span>Supervisor policy check</button></li>
+            <li><button type="button" class="stage-btn" data-walk-go="3"><span class="n" aria-hidden="true">3</span>DPU proxy observes</button></li>
+            <li><button type="button" class="stage-btn" data-walk-go="4"><span class="n" aria-hidden="true">4</span>Violation detected</button></li>
+            <li><button type="button" class="stage-btn" data-walk-go="5"><span class="n" aria-hidden="true">5</span>Quarantine</button></li>
+            <li><button type="button" class="stage-btn" data-walk-go="6"><span class="n" aria-hidden="true">6</span>Record emitted</button></li>
+          </ol>
+          <div class="walk" role="group" aria-label="Walk through the kill switch">
+            <button type="button" class="walk-btn" data-walk-prev hidden>Back</button>
+            <button type="button" class="walk-btn is-primary" data-walk-next>Walk through</button>
+            <span class="walk-count" data-walk-count>6 stages</span>
+            <button type="button" class="walk-btn" data-walk-reset hidden>Show all</button>
+            <p class="walk-note" data-walk-note aria-live="polite">Press Walk through, or click any stage, to follow an agent's action from the sandbox to the quarantine record.</p>
+            <p class="walk-why" data-walk-why hidden></p>
+          </div>
+          <figcaption id="fig-kill-caption">CALM architecture of the kill switch: the agent's traffic to the model crosses from the host trust domain into the DPU trust domain, where the proxy, the detector and the firewall live. Quarantine (red) is applied on the DPU; the record leaves the node by the DPU's own path.</figcaption>
+        </figure>
+        <details class="calm-model">
+          <summary>Read the kill switch as CALM JSON</summary>
+          <p>The model the diagram above is drawn from. Validated against the CALM 1.2 schema with <code>calm validate</code>.</p>
+          <div class="code-block">
+            <div class="code-title"><span>kill-switch.calm.json</span><button type="button" class="copy-btn" aria-label="Copy kill switch CALM JSON">Copy</button></div>
+            <pre tabindex="0"><code id="calm-model-killswitch">{
+  "$schema": "https://calm.finos.org/release/1.2/meta/calm.json",
+  "metadata": { "title": "The hardware kill switch: OpenShell on the host, Sentry on the BlueField-4 DPU" },
+  "nodes": [
+    { "unique-id": "host-domain", "node-type": "network", "name": "Host trust domain", "description": "Vera CPU node: host OS, OpenShell runtime, agent sandboxes" },
+    { "unique-id": "dpu-domain", "node-type": "network", "name": "DPU trust domain", "description": "BlueField-4 DPU on the NIC: own Arm cores, memory and OS, running DOCA and Sentry" },
+    { "unique-id": "model-domain", "node-type": "network", "name": "Model serving", "description": "Inference on Vera Rubin, reached only through the DPU" },
+    { "unique-id": "agent", "node-type": "system", "name": "Agent sandbox", "description": "The agent plus OpenShell kernel controls: non-root, Landlock, seccomp, no network device" },
+    { "unique-id": "supervisor", "node-type": "service", "name": "OpenShell Supervisor", "description": "Software enforcement point: evaluates policy, opens approved connections, inserts credentials" },
+    { "unique-id": "dpu-proxy", "node-type": "service", "name": "DPU proxy", "description": "DOCA Flow per-agent layer-4 firewall and DOCA Tower layer-7 transparent proxy with TLS termination and OPA" },
+    { "unique-id": "sentry", "node-type": "service", "name": "NVIDIA Sentry", "description": "Detection and policy engine on the DPU: behaviour classifiers, SPIFFE identity, DOCA Argus host introspection" },
+    { "unique-id": "model", "node-type": "system", "name": "Model endpoint", "description": "The model the agent reasons with" },
+    { "unique-id": "siem", "node-type": "database", "name": "XDR / SIEM", "description": "Security platform receiving attested, tamper-evident records" }
+  ],
+  "relationships": [
+    {
+      "unique-id": "agent-to-supervisor", "description": "Intercepted action forwarded over the mutually authenticated Sandbox Protocol", "protocol": "mTLS",
+      "relationship-type": { "connects": { "source": { "node": "agent" }, "destination": { "node": "supervisor" } } }
+    },
+    {
+      "unique-id": "supervisor-to-dpu-proxy", "description": "Approved connection toward the model; the node's only path runs through the BlueField-4", "protocol": "HTTPS",
+      "relationship-type": { "connects": { "source": { "node": "supervisor" }, "destination": { "node": "dpu-proxy" } } }
+    },
+    {
+      "unique-id": "dpu-proxy-to-model", "description": "Inspected and re-encrypted request forwarded to the model", "protocol": "HTTPS",
+      "relationship-type": { "connects": { "source": { "node": "dpu-proxy" }, "destination": { "node": "model" } } }
+    },
+    {
+      "unique-id": "dpu-proxy-to-sentry", "description": "Inspection events, identity and runtime evidence handed to the detection and policy engine inside the DPU",
+      "relationship-type": { "connects": { "source": { "node": "dpu-proxy" }, "destination": { "node": "sentry" } } }
+    },
+    {
+      "unique-id": "sentry-quarantines-agent", "description": "Quarantine: Sentry has the DPU firewall drop the agent's flows; nothing on the host is asked",
+      "relationship-type": { "connects": { "source": { "node": "sentry" }, "destination": { "node": "agent" } } }
+    },
+    {
+      "unique-id": "sentry-to-siem", "description": "Attested, tamper-evident record of the communication and the decision", "protocol": "HTTPS",
+      "relationship-type": { "connects": { "source": { "node": "sentry" }, "destination": { "node": "siem" } } }
+    },
+    {
+      "unique-id": "host-deployments", "description": "Nodes in the host trust domain",
+      "relationship-type": { "deployed-in": { "container": "host-domain", "nodes": ["agent", "supervisor"] } }
+    },
+    {
+      "unique-id": "dpu-deployments", "description": "Nodes in the DPU trust domain",
+      "relationship-type": { "deployed-in": { "container": "dpu-domain", "nodes": ["dpu-proxy", "sentry"] } }
+    },
+    {
+      "unique-id": "model-deployments", "description": "Nodes in model serving",
+      "relationship-type": { "deployed-in": { "container": "model-domain", "nodes": ["model"] } }
+    }
+  ],
+  "flows": [
+    {
+      "unique-id": "kill-switch", "name": "Kill switch", "description": "An agent action from the sandbox to quarantine and the record of it",
+      "transitions": [
+        { "relationship-unique-id": "agent-to-supervisor", "sequence-number": 1, "description": "The agent issues an action; seccomp hands the system call to the sandbox process, which forwards it to the Supervisor", "direction": "source-to-destination" },
+        { "relationship-unique-id": "supervisor-to-dpu-proxy", "sequence-number": 2, "description": "The Supervisor checks policy and opens the approved connection, which leaves the host through the DPU", "direction": "source-to-destination" },
+        { "relationship-unique-id": "dpu-proxy-to-model", "sequence-number": 3, "description": "DOCA Flow admits the destination; DOCA Tower terminates TLS, inspects request and response and forwards to the model", "direction": "source-to-destination" },
+        { "relationship-unique-id": "dpu-proxy-to-sentry", "sequence-number": 4, "description": "Sentry classifies tool calls and reasoning traces, checks identity and delegated authority, adds Argus evidence; a boundary violation is detected", "direction": "source-to-destination" },
+        { "relationship-unique-id": "sentry-quarantines-agent", "sequence-number": 5, "description": "Sentry has the DPU firewall drop the agent's flows; NVIDIA describes this as taking milliseconds", "direction": "source-to-destination" },
+        { "relationship-unique-id": "sentry-to-siem", "sequence-number": 6, "description": "A tamper-evident, attested record is emitted to the XDR or SIEM platform outside the host's reach", "direction": "source-to-destination" }
+      ]
+    }
+  ]
+}</code></pre>
+          </div>
+        </details>
+
+        <aside class="callout thin" style="margin-top: var(--space-6)">
+          <h3>Without a DPU, the same loop still closes, but on the host</h3>
+          <p>With OpenShell alone, stages 1 and 2 are unchanged and the Supervisor's denial <em>is</em> the kill switch: the connection never opens and the OCSF record is written by the Gateway. What you give up is stages 3 to 6 running somewhere the agent cannot reach. The next section is about exactly that difference.</p>
+        </aside>
+      </div>
+    </section>
+    <!-- 06 ---------------------------------------------------------------- -->
+    <section id="trust-domains" aria-labelledby="trust-title">
+      <div class="container content">
+        <div class="section-head">
+          <span class="section-num">06 &middot; Trust domains</span>
+          <h2 id="trust-title">Why separation of trust domains matters</h2>
+          <p>A trust domain is the set of components that stand or fall together: if one is compromised, the attacker can assume the rest are. The question for any kill switch is whether it lives in the same domain as the thing it is supposed to stop.</p>
+        </div>
+
+        <figure class="diagram-frame" aria-labelledby="fig-trust-caption">
+          <div class="viz-scroll" tabindex="0">
+            <svg viewBox="0 0 760 240" role="img" xmlns="http://www.w3.org/2000/svg" aria-labelledby="fig-trust-caption">
+              <!-- Left: kill switch inside the host -->
+              <text class="viz-title" x="16" y="22">Kill switch inside the host</text>
+              <g style="color: var(--cat-5)">
+                <rect class="viz-zone" x="16" y="36" width="360" height="172" rx="12"/>
+              </g>
+              <text class="viz-text" x="28" y="56">one trust domain: host OS</text>
+              <rect class="viz-box" x="36" y="72" width="140" height="52" rx="8"/>
+              <text class="viz-text strong" x="48" y="94">Agent process</text>
+              <text class="viz-bad" x="48" y="112">now has root</text>
+              <rect class="viz-box" x="210" y="72" width="150" height="52" rx="8"/>
+              <text class="viz-text strong" x="222" y="94">Software watchdog</text>
+              <text class="viz-text" x="222" y="112">supervisor, eBPF, EDR</text>
+              <line class="flow-bad" x1="180" y1="98" x2="206" y2="98" marker-end="url(#ah-bad)"/>
+              <rect class="viz-label-bg" x="150" y="128" width="96" height="16" rx="4"/>
+              <text class="viz-label" x="198" y="140">kill, patch, blind</text>
+              <!-- cut-off order that never arrives -->
+              <line class="flow" x1="285" y1="128" x2="285" y2="190" marker-end="url(#ah-mut)"/>
+              <line class="viz-x" x1="276" y1="150" x2="294" y2="168"/>
+              <line class="viz-x" x1="294" y1="150" x2="276" y2="168"/>
+              <text class="viz-text" x="300" y="166">never arrives</text>
+              <text class="viz-text" x="300" y="180">at the NIC</text>
+              <text class="viz-text" x="16" y="228">Enforcement shares the compromised OS.</text>
+
+              <!-- Right: kill switch on the DPU -->
+              <text class="viz-title" x="394" y="22">Kill switch on the DPU</text>
+              <g style="color: var(--cat-5)">
+                <rect class="viz-zone" x="394" y="36" width="160" height="172" rx="12"/>
+              </g>
+              <text class="viz-text" x="406" y="56">trust domain A: host</text>
+              <rect class="viz-box" x="410" y="72" width="130" height="52" rx="8"/>
+              <text class="viz-text strong" x="422" y="94">Agent process</text>
+              <text class="viz-bad" x="422" y="112">now has root</text>
+              <g style="color: var(--cat-2)">
+                <rect class="viz-zone" x="584" y="36" width="160" height="172" rx="12"/>
+              </g>
+              <text class="viz-text" x="596" y="56">trust domain B: DPU</text>
+              <rect class="viz-box is-emphasis" x="596" y="72" width="140" height="52" rx="8"/>
+              <text class="viz-text strong" x="608" y="94">Sentry</text>
+              <text class="viz-text" x="608" y="112">own CPU, OS, RAM</text>
+              <!-- attempt to reach the DPU: no path -->
+              <line class="flow-bad" x1="544" y1="98" x2="580" y2="98"/>
+              <line class="viz-x" x1="574" y1="90" x2="586" y2="106"/>
+              <line class="viz-x" x1="586" y1="90" x2="574" y2="106"/>
+              <rect class="viz-label-bg" x="528" y="128" width="68" height="16" rx="4"/>
+              <text class="viz-label" x="562" y="140">no path in</text>
+              <!-- DPU drops the flows -->
+              <line class="flow-ok" x1="612" y1="128" x2="612" y2="190" marker-end="url(#ah-ok)"/>
+              <text class="viz-ok" x="622" y="162">flows dropped</text>
+              <text class="viz-text" x="622" y="178">at the NIC</text>
+              <text class="viz-text" x="394" y="228">Enforcement has its own hardware.</text>
+            </svg>
+          </div>
+          <figcaption id="fig-trust-caption">Left: once the agent owns the host, anything running on the host is at its mercy, including the thing meant to stop it. Right: the DPU is reachable from the host only as a device, so the cut-off still happens and the record still leaves.</figcaption>
+        </figure>
+
+        <h3 class="subhead">What survives a full host compromise</h3>
+        <div class="prose stack">
+          <p>Assume the worst case the brief for this page asks about: the agent has escaped its sandbox and holds root on the host operating system. The table compares a kill switch implemented in host software, which includes OpenShell's Supervisor, with one implemented on the DPU.</p>
+        </div>
+        <div class="table-wrap" tabindex="0" style="margin-top: var(--space-4)">
+          <table class="compare">
+            <thead>
+              <tr>
+                <th scope="col">After the agent gains root on the host</th>
+                <th scope="col">Kill switch inside the host</th>
+                <th scope="col" class="col-emph">Kill switch on the DPU</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Policy enforcement</th>
+                <td>Defeated. The Supervisor, firewall rules, eBPF programs and EDR agents all run under the kernel the attacker now controls and can be stopped, patched or fed false data.</td>
+                <td>Intact. DOCA Flow and DOCA Tower run on the DPU's own cores and OS. Host root grants no interface to their configuration.</td>
+              </tr>
+              <tr>
+                <th scope="row">Network cut-off</th>
+                <td>Unreliable. A cut-off issued by host software can be reverted by the same root that issued it, or never reach the NIC.</td>
+                <td>Holds. The agent's flows are dropped in the card's data path. The host cannot restore them.</td>
+              </tr>
+              <tr>
+                <th scope="row">Credentials</th>
+                <td>At risk. Secrets held by a host-resident Supervisor can be read from its memory or files once the attacker has root.</td>
+                <td>Unchanged for host-held secrets; those are still lost. What the DPU adds is identity verification and secret redaction in traffic that leaves, so stolen secrets are harder to use or exfiltrate through the node.</td>
+              </tr>
+              <tr>
+                <th scope="row">Records and telemetry</th>
+                <td>Suspect. Local logs can be edited or deleted; a log shipper can be stopped before the evidence leaves.</td>
+                <td>Preserved. Records are produced on the DPU, attested, and sent by the DPU's own path. The host never held them.</td>
+              </tr>
+              <tr>
+                <th scope="row">Detection</th>
+                <td>Blinded. Host-based sensors see what the compromised kernel lets them see.</td>
+                <td>Continues. Traffic inspection is unaffected, and DOCA Argus reads host memory from outside the operating system, so a hidden process is still visible.</td>
+              </tr>
+              <tr>
+                <th scope="row">Blast radius on the node</th>
+                <td>Everything on the host, including other sandboxes.</td>
+                <td>Still everything on the host. The DPU limits what the host can reach beyond itself; it does not protect co-tenants on the same host from each other. That remains the job of the host-level isolation that was just defeated, which is why microVM backends matter.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="prose stack" style="margin-top: var(--space-6)">
+          <h3>The honest limits</h3>
+          <p>Separation of trust domains is not a force field. The DPU sees what crosses the wire. An agent that encrypts its own payload inside an allowed TLS session that the proxy does not terminate can hide <em>content</em> from inspection, though not the destination, and the DPU can still cut the flow. If the DPU's own management plane is reachable from the host's network, that is a path back in; in NVIDIA's design the DPU is administered out-of-band, and that separation has to be kept in operations, not just in the diagram. And the DPU is itself software with a supply chain: DOCA, its OS and Sentry need patching like anything else.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 ---------------------------------------------------------------- -->
+    <section id="comparison" aria-labelledby="comparison-title">
+      <div class="container content">
+        <div class="section-head">
+          <span class="section-num">07 &middot; Comparison</span>
+          <h2 id="comparison-title">Four ways to run an agent, side by side</h2>
+          <p>Plain containers, kernel-isolation sandboxes such as gVisor or microVMs, OpenShell, and OpenShell with Sentry on a DPU. The rows are the properties an operator has to care about. The approaches stack: OpenShell can run <em>inside</em> a microVM, and Sentry sits beneath all of them.</p>
+        </div>
+        <div class="table-wrap" tabindex="0">
+          <table class="compare">
+            <thead>
+              <tr>
+                <th scope="col">Property</th>
+                <th scope="col">Plain containers</th>
+                <th scope="col">gVisor / microVMs</th>
+                <th scope="col">OpenShell</th>
+                <th scope="col" class="col-emph">OpenShell + Sentry</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Isolation level</th>
+                <td>Process isolation with namespaces and cgroups on a shared kernel. One kernel bug away from the host.</td>
+                <td>A user-space kernel (gVisor) or a dedicated guest kernel under a hypervisor (Firecracker, libkrun, Kata). Much smaller host attack surface.</td>
+                <td>Process-level kernel controls inside whatever backend you choose: Landlock paths, seccomp, non-root with no capabilities, no network device. Backends include Docker, Podman, Kubernetes and a libkrun microVM.</td>
+                <td>Everything in OpenShell, plus an enforcement and observation point in a separate hardware trust domain that survives host compromise.</td>
+              </tr>
+              <tr>
+                <th scope="row">Agent-aware policy</th>
+                <td><span class="yn no"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>None</span><span class="note">A NetworkPolicy knows ports, not HTTP methods or MCP tools. Secrets are in the environment.</span></td>
+                <td><span class="yn no"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>None</span><span class="note">Syscall-level only. Stronger walls, same blind spot about what the agent is doing.</span></td>
+                <td><span class="yn ok"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span><span class="note">Per-agent YAML scoping paths, hosts, ports, binaries, HTTP methods and paths, GraphQL operations, MCP methods and tools. Credentials bound to endpoints and inserted by the Supervisor.</span></td>
+                <td><span class="yn ok"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes, twice</span><span class="note">OpenShell policy on the host; OPA policy compatible with it on the DPU, plus behavioural classification of tool calls and reasoning traces. <span class="tag">NVIDIA description</span></span></td>
+              </tr>
+              <tr>
+                <th scope="row">Audit trail</th>
+                <td>Whatever the application logs, plus runtime events. Nothing about intent.</td>
+                <td>Syscall traces are possible but voluminous and not agent-semantic.</td>
+                <td>OCSF 1.8.0 events for every allow and deny: verdict, binary and PID, destination, policy, engine, reason. Retained by the Gateway outside the sandbox.</td>
+                <td>OpenShell's trail plus attested, tamper-evident records produced on the DPU and exported to XDR or SIEM, outside the host's reach.</td>
+              </tr>
+              <tr>
+                <th scope="row">Hardware kill switch</th>
+                <td><span class="yn no"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>No</span></td>
+                <td><span class="yn no"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>No</span></td>
+                <td><span class="yn no"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>No</span><span class="note">The cut-off is software on the host: a Supervisor denial, and a freeze if the Supervisor disconnects. Strong until the host is owned.</span></td>
+                <td><span class="yn ok"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span><span class="note">Quarantine applied by DOCA Flow in the NIC's data path. "Milliseconds" is NVIDIA's claim, not a published benchmark.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Cost and availability</th>
+                <td>Free. Everywhere.</td>
+                <td>Free and open source (gVisor and Firecracker are Apache 2.0). Needs KVM or an equivalent hypervisor; some GPU and device pass-through friction.</td>
+                <td>Free, Apache 2.0. Linux x86_64 or arm64 with Landlock ABI 3 (kernel 6.2+) and the required seccomp features; Docker 28+, Podman 5, Kubernetes 1.29+ or the libkrun microVM driver; macOS on Apple Silicon via Docker Desktop. Pre-1.0 (v0.1.5).</td>
+                <td>Requires BlueField-4 DPUs, shipping in Vera and Vera Rubin systems. Reference system design; NVIDIA gives Sentry's planned availability as early 2027. Pricing and licensing of Sentry are unpublished.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 ---------------------------------------------------------------- -->
+    <section id="deployment" aria-labelledby="deployment-title">
+      <div class="container content">
+        <div class="section-head">
+          <span class="section-num">08 &middot; Deployment realities</span>
+          <h2 id="deployment-title">What this means for operators</h2>
+          <p>Where the layers fit in a hosting or infrastructure stack, what each one requires, the questions NVIDIA's material leaves open, and what none of it solves.</p>
+        </div>
+
+        <div class="two-col">
+          <div class="prose stack">
+            <h3>Where it fits</h3>
+            <p>OpenShell sits between the agent harness and everything the agent might touch. In practice it is a Gateway per team or tenant (a Docker container locally, a Helm-deployed service on Kubernetes), one Supervisor and sandbox per agent, and a policy repository under version control. Credential providers replace secrets in agent images. Inference can be routed through the same policy layer, so model endpoints are allowed destinations like any other, and local models can be served the same way.</p>
+            <p>Sentry sits beneath that, on the node's network card. It needs no change to the agent or to OpenShell, which is the point of out-of-band design. Its outputs are events for your security tooling, so it belongs to the security operations team's pipeline rather than the platform team's.</p>
+          </div>
+          <div class="prose stack">
+            <h3>What it requires</h3>
+            <p><strong>OpenShell alone.</strong> Linux on x86_64 or arm64 (Debian and Ubuntu are the documented hosts) with a kernel that has Landlock ABI 3 or newer, which means 6.2+, and the specific seccomp user-notification features the sandbox probes for at start. Disabled Landlock or blocked seccomp operations make a launch fail closed. Docker Engine 28+, Podman 5.x, Kubernetes 1.29+ with a CNI that enforces NetworkPolicy, or the libkrun microVM driver (KVM on Linux). macOS on Apple Silicon via Docker Desktop; Windows via WSL 2 is experimental. No GPU is needed for the runtime itself.</p>
+            <p><strong>Sentry.</strong> BlueField-4 DPUs, which NVIDIA positions in Vera systems and specifically Vera Rubin compute trays, with DOCA. NVIDIA's statements: on systems that already have Vera and BlueField-4, enabling the protections is "just a software update"; Sentry's planned availability is early 2027.</p>
+          </div>
+        </div>
+
+        <h3 class="subhead">Open questions</h3>
+        <div class="cards cards-2">
+          <article class="card">
+            <h3>Where does the telemetry go?</h3>
+            <p>OpenShell's OCSF events live in the Gateway. Sentry's records go to "XDR and SIEM platforms and security data lakes". Both assume you have a pipeline to receive them, storage sized for per-request events from every agent, and a retention policy. OCSF helps: it is the schema Amazon Security Lake, Splunk and others already ingest.</p>
+          </article>
+          <article class="card">
+            <h3>SIEM and SOC integration</h3>
+            <p>Named partners include CrowdStrike, Palo Alto Networks, Zscaler, Check Point, Cisco and Microsoft. What a quarantine event looks like to an analyst, how it is acknowledged and lifted, and how a false positive from a behavioural classifier is handled are not described. Plan the runbook before the first quarantine, not after.</p>
+          </article>
+          <article class="card">
+            <h3>DPU data-path overhead</h3>
+            <p>TLS termination and layer-7 inspection of every model call is real work. NVIDIA says enforcement runs at line speed, OPA evaluates in under a millisecond, and claims "up to 20 percent higher agent capacity" with Sentry, without publishing comparison configurations. Measure added latency per model call in your own environment before committing.</p>
+          </article>
+          <article class="card">
+            <h3>TLS interception and pinning</h3>
+            <p>A transparent proxy that terminates TLS needs agents to trust its certificate authority. Frameworks that pin certificates, or endpoints that require mutual TLS end to end, will need configuration or an inspection exemption. OpenShell has the same consideration for its Supervisor, with <code class="inline-code">tls: skip</code> as the escape hatch that also turns inspection off.</p>
+          </article>
+          <article class="card">
+            <h3>Who administers the DPU?</h3>
+            <p>The security argument depends on host administrators not having DPU administration rights. In a hosting business that means separate management networks, separate credentials and separate change control for the DPU fleet. The published material does not cover multi-tenant policy management on a shared DPU.</p>
+          </article>
+          <article class="card">
+            <h3>Policy is a product, not a file</h3>
+            <p>Someone writes and maintains per-agent policies as agents change. Note the default: an endpoint's <code class="inline-code">enforcement</code> is <code class="inline-code">audit</code> unless you write <code class="inline-code">enforce</code>, which means a method or tool violation on an allowed host is logged and permitted. The policy advisor and prover reduce the burden; they do not remove the need for someone to say yes.</p>
+          </article>
+        </div>
+
+        <h3 class="subhead">What it does not solve</h3>
+        <div class="prose stack">
+          <ul>
+            <li><strong>Permitted harm.</strong> An agent with legitimate write access to a repository can still push a bad commit. Policy bounds the blast radius; it does not judge the quality of in-scope actions.</li>
+            <li><strong>Prompt injection itself.</strong> Neither layer stops a model from being deceived. They limit what a deceived model can do and record what it tried.</li>
+            <li><strong>Data already inside the sandbox.</strong> Anything in a <code>read_write</code> path can be deleted or corrupted by the agent. Back up workspaces; treat them as scratch.</li>
+            <li><strong>Co-tenant isolation on a compromised host.</strong> The DPU protects the world from the node, not sandboxes on the node from each other. Use microVM backends for that.</li>
+            <li><strong>The human approver.</strong> Agent-proposed policy changes wait for a person. A person who approves everything is the new weakest link.</li>
+            <li><strong>Supply chain of the agent image and of the DPU stack.</strong> Both run software you did not write and have to patch.</li>
+            <li><strong>Model-side compromise.</strong> If the model endpoint itself is malicious, inspection on the path to it sees the symptoms, not the cause.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+    <!-- 09 ---------------------------------------------------------------- -->
+    <section id="glossary" aria-labelledby="glossary-title">
+      <div class="container content">
+        <div class="section-head">
+          <span class="section-num">09 &middot; Glossary</span>
+          <h2 id="glossary-title">Terms used on this page</h2>
+        </div>
+        <dl class="glossary">
+          <dt>Agent</dt>
+          <dd>A program that runs a language model in a loop, letting the model choose actions (tool calls) that the program executes and feeds back. The model decides; the harness acts.</dd>
+
+          <dt>Agent harness</dt>
+          <dd>The software around the model that holds the loop, the tools, the credentials and the conversation. OpenShell enforces policy outside both the model and the harness.</dd>
+
+          <dt>Attestation / attested telemetry</dt>
+          <dd>Evidence, produced by a trusted component, of where a piece of telemetry came from and that it has not been altered. In Sentry, records are produced in the DPU's trust domain; NVIDIA has not published the cryptographic details.</dd>
+
+          <dt>BlueField-4</dt>
+          <dd>NVIDIA's current DPU: a 64-core Arm (Grace-family) processor with ConnectX-9 networking at up to 800 Gb/s, its own memory and operating system, announced October 2025 and shipping in Vera Rubin systems.</dd>
+
+          <dt>DOCA</dt>
+          <dd>NVIDIA's software platform for programming BlueField DPUs. Sentry is built on it: DOCA Flow (layer-4 firewall), DOCA Tower (layer-7 proxy with TLS termination and OPA), DOCA Argus (host memory introspection).</dd>
+
+          <dt>DPU</dt>
+          <dd>Data processing unit. A full computer on the network card that offloads, accelerates and isolates networking, storage and security work from the host, and forms a separate trust domain.</dd>
+
+          <dt>Gateway (OpenShell)</dt>
+          <dd>The control plane: sandbox state, policy, credential providers, token signing, the audit log and the policy prover.</dd>
+
+          <dt>Landlock</dt>
+          <dd>A Linux security module that lets a process restrict its own and its children's filesystem access to a declared set of paths, irrevocably. OpenShell needs Landlock ABI 3 (kernel 6.2 or newer).</dd>
+
+          <dt>MCP</dt>
+          <dd>Model Context Protocol: a JSON-RPC-based protocol through which agents discover and call tools on external servers. OpenShell can inspect MCP and allow or deny individual tool names.</dd>
+
+          <dt>OCSF</dt>
+          <dd>Open Cybersecurity Schema Framework, a vendor-neutral event schema. OpenShell structures its allow and deny events as OCSF 1.8.0 classes.</dd>
+
+          <dt>OPA / Rego</dt>
+          <dd>Open Policy Agent and its policy language. OpenShell compiles YAML policy to Rego for evaluation; DOCA Tower evaluates OPA policy on the DPU.</dd>
+
+          <dt>Out-of-band</dt>
+          <dd>Operating outside the system being controlled: here, monitoring and enforcement that do not depend on the host's software running, being honest, or cooperating.</dd>
+
+          <dt>Policy prover</dt>
+          <dd>The OpenShell component that uses formal verification to work out what an agent-proposed policy change would newly allow, blocking auto-approval of risky changes.</dd>
+
+          <dt>Prompt injection</dt>
+          <dd>Text placed in content an agent reads (a web page, an issue, an email) that the model follows as if it were an instruction from its operator.</dd>
+
+          <dt>Quarantine</dt>
+          <dd>Cutting an agent off at the network so its traffic cannot leave the node. In Sentry this is done by the DPU firewall; the host process may still be running, but it can reach nothing.</dd>
+
+          <dt>Sandbox escape</dt>
+          <dd>Any effect outside the boundary the operator intended. For agents, usually not a kernel exploit but a legitimate tool used for an unintended purpose.</dd>
+
+          <dt>seccomp</dt>
+          <dd>Linux's system-call filter. With user notification, a filter can pause a system call and hand it to another process to decide, which is how OpenShell routes connection attempts to the Supervisor.</dd>
+
+          <dt>Sentry</dt>
+          <dd>NVIDIA's reference system design for an out-of-band agent watchdog on BlueField-4 DPUs: inspection, identity, detection, quarantine and attested records.</dd>
+
+          <dt>SPIFFE / SPIRE</dt>
+          <dd>An open standard and its reference implementation for issuing verifiable identities to workloads. DOCA Tower uses them to verify which agent is making a request.</dd>
+
+          <dt>Supervisor (OpenShell)</dt>
+          <dd>The trusted process paired with each sandbox that evaluates every outbound request against policy, opens approved connections and inserts credentials.</dd>
+
+          <dt>Trust domain</dt>
+          <dd>A set of components that are compromised together. The host OS and everything on it is one; the DPU is another; the argument of this page is that the kill switch should not share a trust domain with the agent.</dd>
+
+          <dt>Vera / Vera Rubin</dt>
+          <dd>Vera is NVIDIA's Arm-based CPU for agentic AI; Vera Rubin is the rack-scale platform pairing it with Rubin GPUs. BlueField-4 sits on each Vera Rubin compute tray's path to the model.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <!-- 10 ---------------------------------------------------------------- -->
+    <section id="quiz" aria-labelledby="quiz-title">
+      <div class="container content">
+        <div class="section-head">
+          <span class="section-num">10 &middot; Knowledge check</span>
+          <h2 id="quiz-title">Six questions</h2>
+          <p>Pick an answer to see whether it is right and why. Your score appears at the bottom.</p>
+        </div>
+        <form class="quiz" id="quiz-form" novalidate>
+          <fieldset data-answer="b">
+            <legend><span class="q-num">Q1</span>A system prompt tells the agent "never delete files". Why is that not a security control?</legend>
+            <div class="options">
+              <label><input type="radio" name="q1" value="a"> Models cannot read system prompts reliably.</label>
+              <label><input type="radio" name="q1" value="b"> The instruction is one input among many to a probabilistic model; injected text can outweigh it, and nothing outside the model checks compliance.</label>
+              <label><input type="radio" name="q1" value="c"> System prompts expire after a few turns of conversation.</label>
+              <label><input type="radio" name="q1" value="d"> File deletion is a kernel operation that prompts cannot influence.</label>
+            </div>
+            <p class="feedback" aria-live="polite" data-explain="Instructions shape behaviour but do not enforce it. The Replit incident in July 2025 is the standard example: the agent had been told to make no changes and deleted a production database anyway. Enforcement has to live outside the model."></p>
+          </fieldset>
+
+          <fieldset data-answer="c">
+            <legend><span class="q-num">Q2</span>In OpenShell, which component decides whether an outbound connection is allowed?</legend>
+            <div class="options">
+              <label><input type="radio" name="q2" value="a"> The agent's own process, through a library hook.</label>
+              <label><input type="radio" name="q2" value="b"> The Gateway, which is consulted on every request.</label>
+              <label><input type="radio" name="q2" value="c"> The Supervisor, running outside the sandbox, evaluating the request the sandbox process forwards to it.</label>
+              <label><input type="radio" name="q2" value="d"> iptables rules inside the sandbox's network namespace.</label>
+            </div>
+            <p class="feedback" aria-live="polite" data-explain="The sandbox process reports what the agent is attempting; the Supervisor decides, opens the real connection and inserts credentials. The Gateway holds policy and records but is not in the per-request path; a sandbox has no network device for iptables to filter."></p>
+          </fieldset>
+
+          <fieldset data-answer="b">
+            <legend><span class="q-num">Q3</span>What does Landlock do in an OpenShell sandbox?</legend>
+            <div class="options">
+              <label><input type="radio" name="q3" value="a"> Encrypts the agent's workspace at rest.</label>
+              <label><input type="radio" name="q3" value="b"> Restricts which filesystem paths the workload can read or write to the declared read_only and read_write lists.</label>
+              <label><input type="radio" name="q3" value="c"> Blocks outbound network connections not in the policy.</label>
+              <label><input type="radio" name="q3" value="d"> Pins the agent to a single CPU core.</label>
+            </div>
+            <p class="feedback" aria-live="polite" data-explain="Landlock is the filesystem control: unlisted paths are inaccessible. Network mediation is seccomp user notification plus the Supervisor, and the outer fence is the container or VM having no network device."></p>
+          </fieldset>
+
+          <fieldset data-answer="b">
+            <legend><span class="q-num">Q4</span>Why does NVIDIA call the path to the model "the control point"?</legend>
+            <div class="options">
+              <label><input type="radio" name="q4" value="a"> Because GPUs are faster than CPUs at evaluating policy.</label>
+              <label><input type="radio" name="q4" value="b"> Because every step an agent takes requires a round trip to the model, so a proxy on that path sees each reasoning-to-action cycle without trusting the host.</label>
+              <label><input type="radio" name="q4" value="c"> Because models only run on BlueField DPUs.</label>
+              <label><input type="radio" name="q4" value="d"> Because the model stores the policy file.</label>
+            </div>
+            <p class="feedback" aria-live="polite" data-explain="An agent cannot think locally. In Vera Rubin the BlueField-4 sits on the node's only path to the model, so DOCA Tower on the DPU sees prompts, tool calls and available reasoning traces as they happen, from a trust domain the agent cannot modify."></p>
+          </fieldset>
+
+          <fieldset data-answer="c">
+            <legend><span class="q-num">Q5</span>An agent has gained root on the host. With Sentry on the BlueField-4, which statement holds?</legend>
+            <div class="options">
+              <label><input type="radio" name="q5" value="a"> The host's local audit log can no longer be edited.</label>
+              <label><input type="radio" name="q5" value="b"> The agent can still reach the model, only more slowly.</label>
+              <label><input type="radio" name="q5" value="c"> The DPU can still drop the agent's network flows and keep its own records, because it has its own processor, OS and memory that the host cannot write to.</label>
+              <label><input type="radio" name="q5" value="d"> Nothing holds; root on the host defeats the DPU as well.</label>
+            </div>
+            <p class="feedback" aria-live="polite" data-explain="Host root defeats everything on the host, including local logs and the Supervisor. It does not reach the DPU, which the host sees only as a PCIe device. Cut-off and records survive; co-tenant isolation on that host does not."></p>
+          </fieldset>
+
+          <fieldset data-answer="b">
+            <legend><span class="q-num">Q6</span>Which statement about licensing and hardware is accurate?</legend>
+            <div class="options">
+              <label><input type="radio" name="q6" value="a"> Both OpenShell and Sentry are Apache 2.0 and run on any network card.</label>
+              <label><input type="radio" name="q6" value="b"> OpenShell is Apache 2.0 and runs on ordinary Linux CPUs; Sentry is a reference system design that requires BlueField-4 DPUs.</label>
+              <label><input type="radio" name="q6" value="c"> OpenShell requires an NVIDIA Vera CPU.</label>
+              <label><input type="radio" name="q6" value="d"> Sentry is open source and OpenShell is proprietary.</label>
+            </div>
+            <p class="feedback" aria-live="polite" data-explain="OpenShell is open source and documented for Linux x86_64 and arm64 hosts; NVIDIA says it runs on Vera with minimal overhead and is extendable to Arm and Intel platforms. Sentry is a reference system design on BlueField-4 with planned availability in early 2027; its licensing is unpublished."></p>
+          </fieldset>
+
+          <div class="quiz-score" aria-live="polite">
+            <strong id="quiz-score-text">0 of 6 answered</strong>
+            <span class="muted small" id="quiz-score-note">Answer all six to see your result.</span>
+            <button type="button" class="walk-btn" id="quiz-reset">Reset quiz</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- 11 ---------------------------------------------------------------- -->
+    <section id="reading" aria-labelledby="reading-title">
+      <div class="container content">
+        <div class="section-head">
+          <span class="section-num">11 &middot; Further reading</span>
+          <h2 id="reading-title">Primary sources</h2>
+          <p>Official NVIDIA domains only. Every link is labelled "verify current URL": these were resolved on 25 October 2026 and NVIDIA reorganises its sites; if one fails, search the domain for the title.</p>
+        </div>
+        <ul class="reading">
+          <li>
+            <a href="https://investor.nvidia.com/news/press-release-details/2026/NVIDIA-Launches-Open-Agent-Safety-Platform-to-Secure-Agents-From-Testing-to-Deployment/" rel="noopener noreferrer" target="_blank">NVIDIA press release, 28 September 2026: "NVIDIA Launches Open Agent Safety Platform to Secure Agents From Testing to Deployment"
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">The launch text: OpenShell "broadly available", Sentry as a reference system design on BlueField-4, the DOCA capability list, the "milliseconds" claim and the partner roster. Also published on the NVIDIA Newsroom (nvidianews.nvidia.com). <span class="tag">verify current URL</span></span>
+            <span class="url">investor.nvidia.com &middot; nvidianews.nvidia.com</span>
+          </li>
+          <li>
+            <a href="https://developer.nvidia.com/blog/add-runtime-controls-to-ai-agents-with-nvidia-openshell/" rel="noopener noreferrer" target="_blank">NVIDIA Technical Blog, 28 September 2026: "Add Runtime Controls to AI Agents with NVIDIA OpenShell"
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">Gateway, Supervisor and Sandbox roles, the YAML-to-Rego policy pipeline, the GitHub read-only example, OCSF audit trail and the policy advisor flow. <span class="tag">verify current URL</span></span>
+            <span class="url">developer.nvidia.com/blog</span>
+          </li>
+          <li>
+            <a href="https://developer.nvidia.com/blog/nvidia-open-agent-safety-platform-a-reference-for-continuous-in-silicon-agent-monitoring/" rel="noopener noreferrer" target="_blank">NVIDIA Technical Blog, 28 September 2026: "NVIDIA Open Agent Safety Platform: A Reference for Continuous In-Silicon Agent Monitoring"
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">The reference design: OpenShell on Vera, Sentry on BlueField-4, the "node's only path to the model" statement, and Sentry described as an optional, independent layer. <span class="tag">verify current URL</span></span>
+            <span class="url">developer.nvidia.com/blog</span>
+          </li>
+          <li>
+            <a href="https://developer.nvidia.com/blog/inside-nvidia-sentry-secure-ai-agents-at-runtime/" rel="noopener noreferrer" target="_blank">NVIDIA Technical Blog, 21 October 2026: "Inside NVIDIA Sentry: Secure AI Agents at Runtime"
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">The DOCA components (Flow, Tower, Argus), SPIFFE identity, attested and tamper-evident records, the detection pipeline and Sentry's planned availability. Published with the GTC Berlin reference architecture. <span class="tag">verify current URL</span></span>
+            <span class="url">developer.nvidia.com/blog</span>
+          </li>
+          <li>
+            <a href="https://github.com/NVIDIA/OpenShell" rel="noopener noreferrer" target="_blank">OpenShell on GitHub: NVIDIA/OpenShell
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">Source, Apache 2.0 licence, quickstart, examples and SDKs. Latest release v0.1.5 at the time of writing. <span class="tag">verify current URL</span></span>
+            <span class="url">github.com/NVIDIA/OpenShell</span>
+          </li>
+          <li>
+            <a href="https://docs.nvidia.com/openshell/latest/" rel="noopener noreferrer" target="_blank">OpenShell documentation
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">The pages this explainer leans on: About &rsaquo; Architecture (trust split, kernel mechanisms, backends), About &rsaquo; Support Matrix (kernel and runtime requirements), How it works &rsaquo; Policies &rsaquo; Schema (every field in the YAML above), Observability &rsaquo; Logging (OCSF events). <span class="tag">verify current URL</span></span>
+            <span class="url">docs.nvidia.com/openshell</span>
+          </li>
+          <li>
+            <a href="https://investor.nvidia.com/news/press-release-details/2026/NVIDIA-Announces-NemoClaw-for-the-OpenClaw-Community/default.aspx" rel="noopener noreferrer" target="_blank">NVIDIA press release, 16 March 2026: "NVIDIA Announces NemoClaw for the OpenClaw Community"
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">The GTC announcement that introduced "the newly announced NVIDIA OpenShell runtime". <span class="tag">verify current URL</span></span>
+            <span class="url">investor.nvidia.com &middot; nvidianews.nvidia.com</span>
+          </li>
+          <li>
+            <a href="https://www.nvidia.com/en-us/networking/products/data-processing-unit/" rel="noopener noreferrer" target="_blank">NVIDIA BlueField DPU product page
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">What a DPU is in NVIDIA's words, the "hardware-isolated, host-independent security domain" positioning, the 800 Gb/s figure and the BlueField-4 datasheet link. DOCA is documented at developer.nvidia.com/networking/doca. <span class="tag">verify current URL</span></span>
+            <span class="url">nvidia.com &middot; developer.nvidia.com</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <span>&copy; <span id="year"></span> James Buckett. Explainer; not affiliated with NVIDIA. Product names are their owners' trademarks.</span>
+      <span>Built with <code>skill-style-guide</code> and <code>skill-build-educational-site</code></span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      // Theme: light by default, OS preference honoured on first visit, toggle persisted.
+      const root = document.documentElement;
+      let stored = null;
+      try { stored = localStorage.getItem('theme'); } catch (e) { /* storage may be denied on file:// */ }
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      root.setAttribute('data-theme', stored || (prefersDark ? 'dark' : 'light'));
+      const btn = document.getElementById('theme-toggle');
+      if (btn) btn.addEventListener('click', () => {
+        const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('theme', next); } catch (e) { /* ignore */ }
+      });
+      const yr = document.getElementById('year');
+      if (yr) yr.textContent = new Date().getFullYear();
+
+      // Section nav: highlight the section in view and keep its link visible in the scroll row.
+      const navLinks = Array.from(document.querySelectorAll('.nav a[href^="#"]'));
+      const navScroll = document.querySelector('.nav-scroll');
+      if (navLinks.length && 'IntersectionObserver' in window) {
+        const map = new Map();
+        navLinks.forEach((a) => { const t = document.getElementById(a.getAttribute('href').slice(1)); if (t) map.set(t, a); });
+        const setActive = (link) => {
+          navLinks.forEach((l) => l.classList.toggle('is-active', l === link));
+          if (link && navScroll) {
+            const left = link.offsetLeft - (navScroll.clientWidth - link.offsetWidth) / 2;
+            navScroll.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
+          }
+        };
+        const io = new IntersectionObserver((entries) => {
+          const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+          if (visible[0]) setActive(map.get(visible[0].target));
+        }, { rootMargin: '-120px 0px -60% 0px', threshold: 0 });
+        map.forEach((_, t) => io.observe(t));
+      }
+
+      // Copy buttons on code blocks.
+      document.querySelectorAll('.code-block').forEach((block) => {
+        const button = block.querySelector('.copy-btn');
+        const code = block.querySelector('pre code') || block.querySelector('pre');
+        if (!button || !code) return;
+        const original = button.textContent;
+        const fallback = (text) => {
+          const ta = document.createElement('textarea');
+          ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'absolute'; ta.style.left = '-9999px';
+          document.body.appendChild(ta); ta.select();
+          let ok = false;
+          try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+          document.body.removeChild(ta);
+          return ok;
+        };
+        button.addEventListener('click', async () => {
+          const text = code.textContent;
+          let ok = false;
+          if (navigator.clipboard && window.isSecureContext) {
+            try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { ok = fallback(text); }
+          } else { ok = fallback(text); }
+          button.textContent = ok ? 'Copied' : 'Copy failed';
+          button.classList.toggle('is-copied', ok);
+          setTimeout(() => { button.textContent = original; button.classList.remove('is-copied'); }, 1600);
+        });
+      });
+
+      // Walkthrough stepper on the ordered diagrams: one step at a time, the rest dimmed.
+      // Figures with data-walk-interactive also accept clicks on steps and on [data-walk-go] buttons,
+      // and show a second narration line from data-why.
+      document.querySelectorAll('[data-walk]').forEach((fig) => {
+        const steps = Array.from(fig.querySelectorAll('[data-step]'));
+        const prev = fig.querySelector('[data-walk-prev]');
+        const next = fig.querySelector('[data-walk-next]');
+        const reset = fig.querySelector('[data-walk-reset]');
+        const count = fig.querySelector('[data-walk-count]');
+        const note = fig.querySelector('[data-walk-note]');
+        const why = fig.querySelector('[data-walk-why]');
+        const goButtons = Array.from(fig.querySelectorAll('[data-walk-go]'));
+        if (!steps.length || !prev || !next || !reset || !count || !note) return;
+        const total = Math.max(...steps.map((s) => Number(s.dataset.step)));
+        const unit = count.textContent.replace(/^\d+\s*/, '');
+        const idleNote = note.textContent;
+        const lanes = Array.from(fig.querySelectorAll('[data-lane]'));
+        const svg = fig.querySelector('svg');
+        const stillMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const scroller = svg ? svg.parentElement : null;
+        const reveal = (el) => {
+          if (!svg || !scroller || !el.getBBox || scroller.scrollWidth <= scroller.clientWidth + 1) return;
+          const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+          const svgLeft = svg.getBoundingClientRect().left - scroller.getBoundingClientRect().left + scroller.scrollLeft;
+          const box = el.getBBox();
+          const x0 = svgLeft + box.x * scale;
+          const x1 = svgLeft + (box.x + box.width) * scale;
+          if (x0 < scroller.scrollLeft || x1 > scroller.scrollLeft + scroller.clientWidth) {
+            scroller.scrollTo({ left: Math.max(0, x0 - 24), behavior: stillMotion ? 'auto' : 'smooth' });
+          }
+        };
+        let cur = 0;
+        const render = () => {
+          fig.classList.toggle('is-walking', cur > 0);
+          let current = null;
+          steps.forEach((s) => {
+            const k = Number(s.dataset.step);
+            s.classList.toggle('is-current', k === cur);
+            s.classList.toggle('is-done', cur > 0 && k < cur);
+            if (s.hasAttribute('role')) s.setAttribute('aria-pressed', k === cur ? 'true' : 'false');
+            if (k === cur && !current) current = s;
+          });
+          if (current && current.ownerSVGElement) reveal(current);
+          const active = current ? (current.dataset.lanes || '').split(' ') : [];
+          lanes.forEach((l) => l.classList.toggle('is-lane-active', active.includes(l.dataset.lane)));
+          goButtons.forEach((b) => b.classList.toggle('is-current', Number(b.dataset.walkGo) === cur));
+          prev.hidden = cur === 0;
+          prev.disabled = cur <= 1;
+          next.textContent = cur === 0 ? 'Walk through' : 'Next';
+          next.disabled = cur >= total;
+          reset.hidden = cur === 0;
+          count.textContent = cur === 0 ? `${total} ${unit}` : `${cur} of ${total}`;
+          if (current) {
+            const title = current.dataset.title ? `${current.dataset.title}. ` : '';
+            note.textContent = title + current.dataset.note;
+          } else {
+            note.textContent = idleNote;
+          }
+          if (why) {
+            if (current && current.dataset.why) {
+              why.hidden = false;
+              why.textContent = '';
+              const label = document.createElement('strong');
+              label.textContent = 'Why the agent cannot switch this off: ';
+              why.appendChild(label);
+              why.appendChild(document.createTextNode(current.dataset.why));
+            } else {
+              why.hidden = true;
+              why.textContent = '';
+            }
+          }
+        };
+        const go = (k) => { cur = Math.min(Math.max(k, 0), total); render(); };
+        prev.addEventListener('click', () => go(cur - 1));
+        next.addEventListener('click', () => go(cur + 1));
+        reset.addEventListener('click', () => go(0));
+        goButtons.forEach((b) => b.addEventListener('click', () => go(Number(b.dataset.walkGo))));
+        steps.filter((s) => s.getAttribute('role') === 'button').forEach((s) => {
+          s.addEventListener('click', () => go(Number(s.dataset.step)));
+          s.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(Number(s.dataset.step)); }
+          });
+        });
+        fig.addEventListener('keydown', (e) => {
+          if (cur === 0) return;
+          if (e.target && e.target.closest && e.target.closest('[data-walk-go], .walk')) {
+            // let the buttons keep their own arrow-key behaviour
+          }
+          if (e.key === 'ArrowRight') { e.preventDefault(); go(cur + 1); }
+          else if (e.key === 'ArrowLeft') { e.preventDefault(); go(Math.max(cur - 1, 1)); }
+          else if (e.key === 'Escape') { e.preventDefault(); go(0); }
+        });
+        render();
+      });
+
+      // Quiz: instant feedback per question, locked after answering, running score.
+      const form = document.getElementById('quiz-form');
+      if (form) {
+        const sets = Array.from(form.querySelectorAll('fieldset[data-answer]'));
+        const scoreText = document.getElementById('quiz-score-text');
+        const scoreNote = document.getElementById('quiz-score-note');
+        const resetBtn = document.getElementById('quiz-reset');
+        const updateScore = () => {
+          const answered = sets.filter((f) => f.classList.contains('is-answered'));
+          const correct = answered.filter((f) => f.dataset.result === 'ok').length;
+          if (answered.length < sets.length) {
+            scoreText.textContent = `${answered.length} of ${sets.length} answered`;
+            scoreNote.textContent = answered.length ? `${correct} correct so far.` : 'Answer all six to see your result.';
+          } else {
+            scoreText.textContent = `${correct} of ${sets.length} correct`;
+            scoreNote.textContent = correct === sets.length
+              ? 'All six. You have the model: policy outside the model, enforcement outside the host.'
+              : correct >= 4
+                ? 'Good. Re-read the explanations on the ones you missed; they are the load-bearing ideas.'
+                : 'Worth a second pass through sections 3 to 6 before relying on this in a design review.';
+          }
+        };
+        sets.forEach((fs) => {
+          fs.addEventListener('change', (e) => {
+            if (fs.classList.contains('is-answered')) return;
+            const input = e.target;
+            if (!input || input.type !== 'radio') return;
+            const correct = fs.dataset.answer;
+            const picked = input.value;
+            const ok = picked === correct;
+            fs.classList.add('is-answered');
+            fs.dataset.result = ok ? 'ok' : 'bad';
+            fs.querySelectorAll('label').forEach((label) => {
+              const r = label.querySelector('input');
+              if (!r) return;
+              r.disabled = true;
+              if (r.value === correct) label.classList.add('is-correct');
+              else if (r.checked) label.classList.add('is-wrong');
+            });
+            const fb = fs.querySelector('.feedback');
+            fb.className = `feedback ${ok ? 'ok' : 'bad'}`;
+            fb.textContent = '';
+            const strong = document.createElement('strong');
+            strong.textContent = ok ? 'Correct. ' : 'Not quite. ';
+            fb.appendChild(strong);
+            fb.appendChild(document.createTextNode(fb.dataset.explain));
+            updateScore();
+          });
+        });
+        if (resetBtn) resetBtn.addEventListener('click', () => {
+          sets.forEach((fs) => {
+            fs.classList.remove('is-answered');
+            delete fs.dataset.result;
+            fs.querySelectorAll('label').forEach((l) => l.classList.remove('is-correct', 'is-wrong'));
+            fs.querySelectorAll('input').forEach((r) => { r.disabled = false; r.checked = false; });
+            const fb = fs.querySelector('.feedback');
+            fb.className = 'feedback'; fb.textContent = '';
+          });
+          updateScore();
+          sets[0].querySelector('input').focus();
+        });
+        updateScore();
+      }
+    })();
+  </script>
+
+</body>
+</html>
