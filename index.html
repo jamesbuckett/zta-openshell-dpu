@@ -641,6 +641,67 @@
     .two-col { display: grid; gap: var(--space-5); grid-template-columns: 1fr; }
     @media (min-width: 900px) { .two-col { grid-template-columns: 1fr 1fr; align-items: start; } }
 
+    /* Left-side table of contents: fixed in the gutter on wide viewports, scroll-revealed */
+    .toc {
+      display: none;
+      position: fixed;
+      top: 96px;
+      left: max(var(--space-5), calc((100vw - min(var(--content-width), 100vw - 480px)) / 2 - 200px - var(--space-4)));
+      width: 200px;
+      max-height: calc(100vh - 120px);
+      overflow-y: auto;
+      padding: var(--space-4) var(--space-2);
+      z-index: 5;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateX(-8px);
+      pointer-events: none;
+      transition: opacity 240ms ease, transform 240ms ease, visibility 0s linear 240ms;
+    }
+    .toc.is-revealed {
+      opacity: 1;
+      visibility: visible;
+      transform: translateX(0);
+      pointer-events: auto;
+      transition: opacity 240ms ease, transform 240ms ease, visibility 0s;
+    }
+    .toc-label {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      padding: 0 var(--space-3);
+      margin-bottom: var(--space-3);
+    }
+    .toc ol { list-style: none; padding: 0; margin: 0; border-left: 1px solid var(--border); }
+    .toc li { margin: 0; }
+    .toc a {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-2);
+      position: relative;
+      left: -1px;
+      padding: var(--space-2) var(--space-3);
+      border-left: 2px solid transparent;
+      color: var(--text-muted);
+      font-size: 13.5px;
+      line-height: 1.4;
+      transition: color var(--transition), border-color var(--transition);
+    }
+    .toc a .num { font-family: var(--font-mono); font-size: 11px; flex: none; }
+    .toc a:hover { color: var(--text); border-left-color: var(--border-strong); }
+    .toc a.is-active { color: var(--accent); border-left-color: var(--accent); font-weight: 700; }
+    @media (min-width: 1280px) {
+      :root { --header-offset: 80px; }
+      .toc { display: block; }
+      .nav { display: none; }
+      .content { max-width: min(var(--content-width), calc(100vw - 480px)); }
+    }
+    @media print { .toc { display: none; } }
+
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
       *, *::before, *::after { transition: none !important; animation: none !important; }
@@ -688,6 +749,23 @@
       </div>
     </nav>
   </header>
+
+  <nav class="toc" aria-label="On this page">
+    <span class="toc-label">On this page</span>
+    <ol>
+      <li><a href="#problem"><span class="num">01</span>The problem</a></li>
+      <li><a href="#threat-model"><span class="num">02</span>Threat model</a></li>
+      <li><a href="#openshell"><span class="num">03</span>OpenShell</a></li>
+      <li><a href="#dpu"><span class="num">04</span>DPU + Sentry</a></li>
+      <li><a href="#kill-switch"><span class="num">05</span>Kill switch</a></li>
+      <li><a href="#trust-domains"><span class="num">06</span>Trust domains</a></li>
+      <li><a href="#comparison"><span class="num">07</span>Comparison</a></li>
+      <li><a href="#deployment"><span class="num">08</span>Deployment</a></li>
+      <li><a href="#glossary"><span class="num">09</span>Glossary</a></li>
+      <li><a href="#quiz"><span class="num">10</span>Quiz</a></li>
+      <li><a href="#reading"><span class="num">11</span>Reading</a></li>
+    </ol>
+  </nav>
 
   <main>
     <section class="hero" aria-labelledby="hero-title" style="border-top:0">
@@ -2024,24 +2102,49 @@
       const yr = document.getElementById('year');
       if (yr) yr.textContent = new Date().getFullYear();
 
-      // Section nav: highlight the section in view and keep its link visible in the scroll row.
-      const navLinks = Array.from(document.querySelectorAll('.nav a[href^="#"]'));
+      // Section navigation: one scroll-spy drives both the top row and the left TOC.
+      const navLinks = Array.from(document.querySelectorAll('.nav a[href^="#"], .toc a[href^="#"]'));
       const navScroll = document.querySelector('.nav-scroll');
       if (navLinks.length && 'IntersectionObserver' in window) {
         const map = new Map();
-        navLinks.forEach((a) => { const t = document.getElementById(a.getAttribute('href').slice(1)); if (t) map.set(t, a); });
-        const setActive = (link) => {
-          navLinks.forEach((l) => l.classList.toggle('is-active', l === link));
-          if (link && navScroll) {
-            const left = link.offsetLeft - (navScroll.clientWidth - link.offsetWidth) / 2;
+        navLinks.forEach((a) => {
+          const t = document.getElementById(a.getAttribute('href').slice(1));
+          if (!t) return;
+          if (!map.has(t)) map.set(t, []);
+          map.get(t).push(a);
+        });
+        const setActive = (links) => {
+          navLinks.forEach((l) => {
+            const on = links.includes(l);
+            l.classList.toggle('is-active', on);
+            if (on) l.setAttribute('aria-current', 'true'); else l.removeAttribute('aria-current');
+          });
+          const rowLink = links.find((l) => navScroll && navScroll.contains(l));
+          if (rowLink && navScroll && navScroll.clientWidth > 0) {
+            const left = rowLink.offsetLeft - (navScroll.clientWidth - rowLink.offsetWidth) / 2;
             navScroll.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
           }
         };
         const io = new IntersectionObserver((entries) => {
           const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-          if (visible[0]) setActive(map.get(visible[0].target));
+          if (visible[0]) setActive(map.get(visible[0].target) || []);
         }, { rootMargin: '-120px 0px -60% 0px', threshold: 0 });
         map.forEach((_, t) => io.observe(t));
+      }
+
+      // Left TOC: hidden while the hero is on screen, revealed once it scrolls out of view.
+      const tocEl = document.querySelector('.toc');
+      const heroEl = document.querySelector('.hero');
+      if (tocEl) {
+        const reveal = (on) => tocEl.classList.toggle('is-revealed', on);
+        if (heroEl && 'IntersectionObserver' in window) {
+          const revealObserver = new IntersectionObserver(([entry]) => reveal(!entry.isIntersecting), { rootMargin: '-80px 0px 0px 0px', threshold: 0 });
+          revealObserver.observe(heroEl);
+        } else {
+          const onScroll = () => reveal(window.scrollY > 200);
+          onScroll();
+          window.addEventListener('scroll', onScroll, { passive: true });
+        }
       }
 
       // Copy buttons on code blocks.
