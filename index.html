@@ -641,7 +641,7 @@
     .two-col { display: grid; gap: var(--space-5); grid-template-columns: 1fr; }
     @media (min-width: 900px) { .two-col { grid-template-columns: 1fr 1fr; align-items: start; } }
 
-    /* Left-side table of contents: fixed in the gutter on wide viewports, scroll-revealed */
+    /* Left-side table of contents: fixed in the gutter on wide viewports */
     .toc {
       display: none;
       position: fixed;
@@ -652,18 +652,6 @@
       overflow-y: auto;
       padding: var(--space-4) var(--space-2);
       z-index: 5;
-      opacity: 0;
-      visibility: hidden;
-      transform: translateX(-8px);
-      pointer-events: none;
-      transition: opacity 240ms ease, transform 240ms ease, visibility 0s linear 240ms;
-    }
-    .toc.is-revealed {
-      opacity: 1;
-      visibility: visible;
-      transform: translateX(0);
-      pointer-events: auto;
-      transition: opacity 240ms ease, transform 240ms ease, visibility 0s;
     }
     .toc-label {
       display: block;
@@ -769,7 +757,7 @@
 
   <main>
     <section class="hero" aria-labelledby="hero-title" style="border-top:0">
-      <div class="container">
+      <div class="container content">
         <span class="kicker">Agentic AI safety for infrastructure teams</span>
         <h1 id="hero-title">Containing Rogue AI Agents</h1>
         <p class="subtitle">How NVIDIA OpenShell and BlueField DPUs enforce a hardware kill switch</p>
@@ -2079,7 +2067,7 @@
   </main>
 
   <footer class="site-footer">
-    <div class="container">
+    <div class="container content">
       <span>&copy; <span id="year"></span> James Buckett. Explainer; not affiliated with NVIDIA. Product names are their owners' trademarks.</span>
       <span>Built with <code>skill-style-guide</code> and <code>skill-build-educational-site</code></span>
     </div>
@@ -2130,21 +2118,6 @@
           if (visible[0]) setActive(map.get(visible[0].target) || []);
         }, { rootMargin: '-120px 0px -60% 0px', threshold: 0 });
         map.forEach((_, t) => io.observe(t));
-      }
-
-      // Left TOC: hidden while the hero is on screen, revealed once it scrolls out of view.
-      const tocEl = document.querySelector('.toc');
-      const heroEl = document.querySelector('.hero');
-      if (tocEl) {
-        const reveal = (on) => tocEl.classList.toggle('is-revealed', on);
-        if (heroEl && 'IntersectionObserver' in window) {
-          const revealObserver = new IntersectionObserver(([entry]) => reveal(!entry.isIntersecting), { rootMargin: '-80px 0px 0px 0px', threshold: 0 });
-          revealObserver.observe(heroEl);
-        } else {
-          const onScroll = () => reveal(window.scrollY > 200);
-          onScroll();
-          window.addEventListener('scroll', onScroll, { passive: true });
-        }
       }
 
       // Copy buttons on code blocks.
