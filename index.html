@@ -763,8 +763,8 @@
         <p class="subtitle">How NVIDIA OpenShell and BlueField DPUs enforce a hardware kill switch</p>
         <p class="lede">For infrastructure engineers, hosting operators and security architects who know containers, VMs and networks but are new to agent safety. No prior knowledge of OpenShell or DPUs is assumed. The page explains; it does not sell.</p>
         <div class="meta">
-          <span>Last updated 25 October 2026</span>
-          <span>Sources: NVIDIA press releases (16 Mar and 28 Sep 2026), NVIDIA Technical Blog, OpenShell documentation v0.1.5</span>
+          <span>Last updated 25 December 2026</span>
+          <span>Sources: NVIDIA press releases (16 Mar, 28 Sep and 21 Oct 2026), NVIDIA Technical Blog, OpenShell documentation v0.1.14</span>
         </div>
         <ul class="branding" aria-label="Personal links">
           <li><a href="https://github.com/jamesbuckett" rel="noopener noreferrer" target="_blank">
@@ -793,7 +793,7 @@
           <h2 id="tldr-title" class="lead"><span class="sr-only">Summary: </span>An agent that can write and run code cannot be contained by instructions or by a plain container. OpenShell contains it in software with kernel controls and a policy-checked network path; Sentry on a BlueField-4 DPU adds a second enforcement point on separate hardware that the agent cannot reach, even with root on the host.</h2>
           <ul>
             <li><strong>OpenShell</strong> is open source (Apache 2.0) and runs on ordinary Linux x86_64 and arm64 hosts. Each agent runs as a non-root process under Landlock and seccomp, with no network path except through a Supervisor that evaluates every outbound request against a per-agent YAML policy and logs every allow and deny.</li>
-            <li><strong>Sentry</strong> is an NVIDIA reference system design that needs BlueField-4 DPUs in Vera systems; no open-source release or licence has been announced for it. It proxies the traffic between agents and models on the DPU, verifies agent identity, produces attested telemetry and can quarantine an agent at the network level. NVIDIA describes the quarantine as taking milliseconds; no benchmark has been published.</li>
+            <li><strong>Sentry</strong> is an NVIDIA reference system design that runs on BlueField-4 DPUs, which NVIDIA positions in Vera systems; no open-source release or licence has been announced for it. It proxies the traffic between agents and models on the DPU, verifies agent identity, produces attested telemetry and can quarantine an agent at the network level. NVIDIA describes the quarantine as taking milliseconds; no benchmark has been published.</li>
             <li><strong>The DPU layer is optional.</strong> NVIDIA's own description is that Sentry is "an additional, independent layer". OpenShell on CPUs alone already provides strict, default-deny access control.</li>
             <li><strong>What changes with the DPU</strong> is where the kill switch lives. Inside the host, a root-level compromise can disable the watchdog. On the DPU, the watchdog has its own processor, operating system and memory, and the host has no write path into it.</li>
             <li><strong>What neither layer solves:</strong> an agent doing something harmful that policy permits, data already inside the sandbox, and the operational work of routing telemetry, writing policy and handling quarantine events.</li>
@@ -881,11 +881,15 @@
           </li>
           <li>
             <time datetime="2026-09-28">28 September 2026</time>
-            <p><strong>NVIDIA Open Agent Safety Platform.</strong> OpenShell declared broadly available; NVIDIA Sentry introduced as a reference system design that runs an out-of-band watchdog on BlueField-4 DPUs. More than 100 organisations named as partners, including Anthropic, Microsoft, CrowdStrike, Red Hat, SAP, Citi and JPMorganChase.</p>
+            <p><strong>NVIDIA Open Agent Safety Platform.</strong> OpenShell declared broadly available; NVIDIA Sentry introduced as a reference system design that runs an out-of-band watchdog on BlueField-4 DPUs. NVIDIA said more than 100 organisations were working with the platform's technologies; those it named include Anthropic, Microsoft, CrowdStrike, Red Hat, SAP, Citi and JPMorganChase.</p>
           </li>
           <li>
             <time datetime="2026-10-21">21 October 2026</time>
             <p><strong>GTC Berlin: OpenShell Reference Architecture.</strong> NVIDIA packaged Vera Rubin inference, Vera CPUs for agents and BlueField-4 running Sentry into one reference architecture and published Sentry's technical details. Sentry's planned availability was given as early 2027.</p>
+          </li>
+          <li>
+            <time datetime="2026-11-10">10 November 2026</time>
+            <p><strong>OpenShell joins the CNCF.</strong> NVIDIA contributed OpenShell to the Cloud Native Computing Foundation, which accepted it as a Sandbox project. Development has since moved from NVIDIA's GitHub organisation to the vendor-neutral <code class="inline-code">ai-openshell</code> organisation. The announcement also says OpenShell is adopting Cedar, another CNCF project, as its policy language; in v0.1.14 only development builds accept Cedar policies, and YAML policies are still evaluated by the Rego engine.</p>
           </li>
         </ol>
       </div>
@@ -919,13 +923,13 @@
               <tr>
                 <th scope="row">Credential misuse</th>
                 <td>The agent prints an API key, pastes it into a prompt, or uses a token against a service it was not meant for.</td>
-                <td>Agents never see real credentials. The Supervisor inserts a provider credential only into requests bound for the endpoint the policy binds it to. The sandbox holds no signing keys.</td>
+                <td>Agents never see real credentials. The Supervisor inserts a provider credential only into requests bound for the endpoints its provider profile declares or, for a profile that declares none, the endpoint the policy binds it to. The sandbox holds no signing keys.</td>
                 <td>DOCA Tower detects and redacts secrets and personal data in inspected traffic; agent identity is verified with SPIFFE/SPIRE before authorisation. <span class="tag">NVIDIA description</span></td>
               </tr>
               <tr>
                 <th scope="row">Unauthorised network egress</th>
                 <td><code class="inline-code">curl</code> to an attacker's host, DNS tunnelling, a connection to the cloud metadata endpoint.</td>
-                <td>The workload has no network device or route except its channel to the Supervisor. DNS is resolved by the Supervisor. Loopback, link-local and <code class="inline-code">169.254.169.254</code> are never authorised; Kubernetes control-plane ports are blocked.</td>
+                <td>The workload has no network path except its channel to the Supervisor. DNS is resolved by the Supervisor. Loopback, link-local and <code class="inline-code">169.254.169.254</code> are never authorised; Kubernetes control-plane ports are blocked.</td>
                 <td>A per-agent layer-4 firewall (DOCA Flow) in the DPU drops anything not permitted, independent of what the host's networking stack has been told.</td>
               </tr>
               <tr>
@@ -961,8 +965,8 @@
         </div>
 
         <div class="prose stack">
-          <p>OpenShell is NVIDIA's open-source runtime for running autonomous agents inside kernel-level sandboxes governed by declarative policy. Its README puts it plainly: agents are useful when they can read files, install packages, call APIs and use credentials, and OpenShell "gives them that capability without giving them unrestricted access to your data, secrets, or network. You declare what each agent can touch in a policy, and OpenShell enforces it." Agents such as OpenClaw, OpenCode and Codex run unmodified inside it.</p>
-          <p>It was announced at GTC on 16 March 2026 and declared broadly available on 28 September 2026. The repository on GitHub is licensed Apache 2.0, and the latest release at the time of writing is in the 0.1.x series (v0.1.5, 20 October 2026). It runs on Vera, Arm and Intel CPUs; the press release describes it as extendable to third-party platforms.</p>
+          <p>OpenShell is an open-source runtime, created by NVIDIA and now a Cloud Native Computing Foundation (CNCF) Sandbox project, for running autonomous agents inside kernel-level sandboxes governed by declarative policy. Its README puts it plainly: agents are useful when they can read files, install packages, call APIs and use credentials, and OpenShell "gives them that capability without giving them unrestricted access to your data, secrets, or network. You declare what each agent can touch in a policy, and OpenShell enforces it." Agents such as OpenClaw, OpenCode and Codex run unmodified inside it.</p>
+          <p>It was announced at GTC on 16 March 2026, declared broadly available on 28 September 2026 and accepted into the CNCF on 10 November 2026; development has since moved to the <code>ai-openshell</code> organisation on GitHub. The repository is licensed Apache 2.0, and the latest release at the time of writing is in the 0.1.x series (v0.1.14, 22 December 2026). It runs on Vera, Arm and Intel CPUs; the press release describes it as extendable to third-party platforms.</p>
         </div>
 
         <h3 class="subhead">Three components</h3>
@@ -1017,12 +1021,12 @@
               <!-- Flow step 1: agent -> supervisor -->
               <g data-step="1" data-lanes="agent supervisor" data-note="The agent's binary calls connect() or asks for a DNS name. A seccomp user-notification filter stops the call; the sandbox process identifies the calling program from trusted /proc data and forwards the attempt over the mutually authenticated Sandbox Protocol. The workload has no other route out: its container has no network, or its guest has no network device.">
                 <line class="flow-ok" x1="230" y1="216" x2="330" y2="216" marker-end="url(#ah-ok)"/>
-                <rect class="calm-protocol-bg" x="256" y="196" width="48" height="16" rx="4"/>
-                <text class="calm-protocol" x="280" y="208">mTLS</text>
+                <rect class="calm-protocol-bg" x="262" y="196" width="36" height="16" rx="4"/>
+                <text class="calm-protocol" x="280" y="208">TLS</text>
                 <circle class="calm-step-bg" cx="334" cy="184" r="10"/><text class="calm-step" x="334" y="188">1</text>
               </g>
               <!-- Flow step 2: supervisor -> approved endpoint -->
-              <g data-step="2" data-lanes="supervisor api" data-note="The Supervisor matches host, port and calling binary, then, because the endpoint is declared protocol: rest, the HTTP method and path against the policy, compiled to OPA/Rego. On allow it opens the real connection and inserts the GitHub token from the bound provider; the agent never held it. On deny it returns a descriptive error so the agent can pick another step.">
+              <g data-step="2" data-lanes="supervisor api" data-note="The Supervisor matches host, port and calling binary, then, because the endpoint is declared protocol: rest, the HTTP method and path against the policy, compiled to OPA/Rego. On allow it opens the real connection and inserts the GitHub token from the attached provider; the agent never held it. On deny it returns a descriptive error so the agent can pick another step.">
                 <line class="flow-ok" x1="488" y1="216" x2="562" y2="216" marker-end="url(#ah-ok)"/>
                 <rect class="calm-protocol-bg" x="494" y="196" width="62" height="16" rx="4"/>
                 <text class="calm-protocol" x="525" y="208">HTTPS 443</text>
@@ -1036,7 +1040,7 @@
                 <circle class="calm-step-bg" cx="334" cy="290" r="10"/><text class="calm-step" x="334" y="294">3</text>
               </g>
               <!-- Flow step 4: gateway -> audit log -->
-              <g data-step="4" data-lanes="gateway audit" data-note="The Gateway appends the event to the sandbox's audit trail in Open Cybersecurity Schema Framework (OCSF) 1.8.0 form: verdict, binary and PID, destination, policy, engine and reason. Operators or an AI approver review it with openshell logs. The sandbox cannot read or alter it.">
+              <g data-step="4" data-lanes="gateway audit" data-note="The Gateway keeps the latest 2,000 log lines for the sandbox in memory, as Open Cybersecurity Schema Framework (OCSF) 1.8.0 shorthand: verdict, binary and PID, destination, policy, engine and reason. Operators or an AI approver review them with openshell logs. The sandbox cannot read or alter them; keeping them longer means exporting them.">
                 <line class="flow" x1="409" y1="358" x2="409" y2="380" marker-end="url(#ah-mut)"/>
                 <rect class="calm-protocol-bg" x="418" y="361" width="44" height="16" rx="4"/>
                 <text class="calm-protocol" x="440" y="373">OCSF</text>
@@ -1095,7 +1099,7 @@
             <button type="button" class="walk-btn" data-walk-reset hidden>Show all</button>
             <p class="walk-note" data-walk-note aria-live="polite">Press Walk through to follow one request from the agent's connect() call to the audit log.</p>
           </div>
-          <figcaption id="fig-openshell-caption">CALM architecture: the agent's only way out of the sandbox is the Supervisor, which decides, connects, injects credentials and reports every decision to the Gateway's audit log. The dashed line is the operator applying policy.</figcaption>
+          <figcaption id="fig-openshell-caption">CALM architecture: the agent's only way out of the sandbox is the Supervisor, which decides, connects, injects credentials and reports every decision to the Gateway, which keeps a short in-memory log. The dashed line is the operator applying policy.</figcaption>
         </figure>
         <details class="calm-model">
           <summary>Read the architecture as CALM JSON</summary>
@@ -1107,12 +1111,12 @@
   "metadata": { "title": "One outbound request from an OpenShell sandbox" },
   "nodes": [
     { "unique-id": "host", "node-type": "network", "name": "Host (CPU)", "description": "Linux host running the OpenShell runtime: Vera, Arm or x86" },
-    { "unique-id": "sandbox", "node-type": "network", "name": "Sandbox", "description": "The untrusted side: agent workload and openshell-sandbox process, with no network device except the Supervisor channel" },
+    { "unique-id": "sandbox", "node-type": "network", "name": "Sandbox", "description": "The untrusted side: agent workload and openshell-sandbox process, with no network path except the Supervisor channel" },
     { "unique-id": "external", "node-type": "network", "name": "External services", "description": "Internet endpoints the policy may allow" },
     { "unique-id": "agent", "node-type": "system", "name": "Agent workload", "description": "Any agent running unmodified as a non-root process under Landlock and seccomp" },
     { "unique-id": "supervisor", "node-type": "service", "name": "Supervisor", "description": "Trusted enforcement point paired with the sandbox: evaluates policy, resolves DNS, opens approved connections, inserts credentials" },
     { "unique-id": "gateway", "node-type": "service", "name": "Gateway", "description": "Control plane: sandbox state, policy, providers, token signing, policy prover" },
-    { "unique-id": "audit", "node-type": "data-asset", "name": "Audit log", "description": "OCSF 1.8.0 events for every allow and deny, retained by the gateway" },
+    { "unique-id": "audit", "node-type": "data-asset", "name": "Audit log", "description": "OCSF 1.8.0 events for allow and deny decisions: the latest 2,000 lines per sandbox held in gateway memory; export them for retention" },
     {
       "unique-id": "api", "node-type": "system", "name": "Approved endpoint", "description": "An endpoint the policy allows, here the GitHub REST API read-only",
       "interfaces": [{ "unique-id": "api-https", "host": "api.github.com", "port": 443 }]
@@ -1121,7 +1125,7 @@
   ],
   "relationships": [
     {
-      "unique-id": "agent-to-supervisor", "description": "Intercepted connect() and DNS requests forwarded over the mutually authenticated Sandbox Protocol with the calling binary's identity", "protocol": "mTLS",
+      "unique-id": "agent-to-supervisor", "description": "Intercepted connect() and DNS requests forwarded over the mutually authenticated Sandbox Protocol with the calling binary's identity", "protocol": "TLS",
       "relationship-type": { "connects": { "source": { "node": "agent" }, "destination": { "node": "supervisor" } } }
     },
     {
@@ -1133,7 +1137,7 @@
       "relationship-type": { "connects": { "source": { "node": "supervisor" }, "destination": { "node": "gateway" } } }
     },
     {
-      "unique-id": "gateway-to-audit", "description": "Gateway appends OCSF events to the sandbox's audit trail",
+      "unique-id": "gateway-to-audit", "description": "Gateway keeps the latest OCSF event lines for the sandbox in memory",
       "relationship-type": { "connects": { "source": { "node": "gateway" }, "destination": { "node": "audit" } } }
     },
     {
@@ -1160,7 +1164,7 @@
         { "relationship-unique-id": "agent-to-supervisor", "sequence-number": 1, "description": "seccomp user notification stops the connect(); the sandbox process identifies the binary and forwards the attempt to the Supervisor", "direction": "source-to-destination" },
         { "relationship-unique-id": "supervisor-to-api", "sequence-number": 2, "description": "The Supervisor matches host, port, binary and HTTP method against policy; on allow it opens the connection with the provider credential inserted", "direction": "source-to-destination" },
         { "relationship-unique-id": "supervisor-to-gateway", "sequence-number": 3, "description": "The decision is pushed to the Gateway over the Supervisor's authenticated session", "direction": "source-to-destination" },
-        { "relationship-unique-id": "gateway-to-audit", "sequence-number": 4, "description": "The Gateway appends an OCSF event with verdict, binary, destination, policy, engine and reason", "direction": "source-to-destination" }
+        { "relationship-unique-id": "gateway-to-audit", "sequence-number": 4, "description": "The Gateway keeps the OCSF event line: verdict, binary, destination, policy, engine and reason", "direction": "source-to-destination" }
       ]
     }
   ]
@@ -1171,7 +1175,7 @@
         <h3 class="subhead">A per-agent policy</h3>
         <div class="prose stack">
           <p>Policy is a YAML document per sandbox, version-controlled like any other configuration, and compiled by OpenShell to OPA/Rego for evaluation. It has two halves. The static half (filesystem, Landlock mode, process identity) is fixed when the sandbox starts and needs a new sandbox to change. The live half (<code>network_policies</code>, <code>network_middlewares</code>) can be hot-reloaded on a running sandbox, and every revision is tracked. Anything not listed is denied: unlisted paths are inaccessible, undeclared destinations are blocked.</p>
-          <p>The example below scopes one agent to a workspace, read-only GitHub access through <code>curl</code> and <code>gh</code> with a bound token, and two tools on an MCP server. It is adapted from the field names and examples in NVIDIA's policy schema reference for v0.1.x; check that reference before using it, because the schema is pre-1.0 and moves.</p>
+          <p>The example below scopes one agent to a workspace, read-only GitHub access through <code>curl</code> and <code>gh</code>, with the token supplied by an attached GitHub provider, and two tools on an MCP server. It is adapted from the field names and examples in NVIDIA's policy schema reference for v0.1.x; check that reference before using it, because the schema is pre-1.0 and moves.</p>
         </div>
         <div class="code-block" style="margin-top: var(--space-4)">
           <div class="code-title"><span>policy.yaml &middot; illustrative, adapted from the OpenShell v0.1.x schema reference</span><button type="button" class="copy-btn" aria-label="Copy policy YAML">Copy</button></div>
@@ -1197,8 +1201,6 @@
         <span class="k">protocol</span>: rest                <span class="c"># inspect HTTP; also websocket, graphql, mcp, json-rpc, tcp</span>
         <span class="k">enforcement</span>: enforce          <span class="c"># default is audit: log the violation but allow it</span>
         <span class="k">access</span>: read-only             <span class="c"># GET, HEAD, OPTIONS only</span>
-        <span class="k">credential_binding</span>:
-          <span class="k">provider</span>: github            <span class="c"># Supervisor inserts the token; the agent never sees it</span>
     <span class="k">binaries</span>:
       - <span class="k">path</span>: /usr/bin/curl
       - <span class="k">path</span>: /usr/bin/gh
@@ -1226,17 +1228,17 @@
         </div>
 
         <div class="prose stack" style="margin-top: var(--space-5)">
-          <p>Three things to notice. Rules are scoped to <em>binaries</em> as well as hosts, so a stray shell command cannot borrow the agent binary's allowances. Access presets translate to protocol semantics: <code>read-only</code> means <code>GET</code>, <code>HEAD</code> and <code>OPTIONS</code> for REST, <code>query</code> only for GraphQL, upgrade-only for WebSocket. And the schema refuses some destinations outright regardless of policy: loopback, link-local, the unspecified address, the cloud metadata address <code>169.254.169.254</code>, and the Kubernetes control-plane ports 2379, 2380, 6443, 10250 and 10255.</p>
+          <p>Three things to notice. Rules are scoped to <em>binaries</em> as well as hosts, and a rule also covers every process a listed binary starts: list the agent's executable and each tool it launches can use the rule, so name the narrowest binary that needs the access. Access presets translate to protocol semantics: <code>read-only</code> means <code>GET</code>, <code>HEAD</code> and <code>OPTIONS</code> for REST, <code>query</code> only for GraphQL, upgrade-only for WebSocket. And the schema refuses some destinations outright regardless of policy: loopback, link-local, the unspecified address, the cloud metadata address <code>169.254.169.254</code>, and the Kubernetes control-plane ports 2379, 2380, 6443, 10250 and 10255.</p>
         </div>
 
         <h3 class="subhead">The allow/deny audit log</h3>
         <div class="prose stack">
-          <p>Every sandbox produces a log of network connections, process lifecycle events, filesystem policy decisions and configuration changes. Security-relevant events are structured as OCSF 1.8.0 event classes, with a one-line shorthand for humans and agents to scan. A denial names the binary and PID, the destination, the matched policy, the engine and the reason; the agent is told why in its own error so it can adjust. Logs are retained by the self-hosted Gateway, outside the sandbox, and queried with the CLI.</p>
+          <p>Every sandbox produces a log of network connections, process lifecycle events, filesystem policy decisions and configuration changes. Security-relevant events are structured as OCSF 1.8.0 event classes, with a one-line shorthand for humans and agents to scan. A denial names the binary and PID, the destination, the matched policy, the engine and the reason; the agent is told why in its own error so it can adjust. The Supervisor writes the log outside the sandbox and streams it to the Gateway, which keeps the latest 2,000 lines per sandbox in memory for the CLI. Neither copy is a durable archive, and both can drop lines under load: to retain the trail, ship the Supervisor's output or export the OCSF events to your own log store.</p>
         </div>
         <div class="code-block" style="margin-top: var(--space-4)">
           <div class="code-title"><span>openshell logs policy-demo --since 5m &middot; shorthand OCSF lines, from the OpenShell logging documentation</span><button type="button" class="copy-btn" aria-label="Copy log example">Copy</button></div>
           <pre tabindex="0"><code>2026-04-01T04:04:32.690Z OCSF NET:OPEN [MED] DENIED  /usr/bin/curl(64) -&gt; httpbin.org:443 [policy:- engine:opa] [reason:no matching policy]
-2026-04-01T04:05:10.114Z OCSF NET:OPEN [LOW] ALLOWED /usr/bin/curl(71) -&gt; api.github.com:443 [policy:github-api-readonly engine:opa]</code></pre>
+2026-04-01T04:05:10.114Z OCSF NET:OPEN [INFO] ALLOWED /usr/bin/curl(71) -&gt; api.github.com:443 [policy:github-api-readonly engine:opa]</code></pre>
         </div>
         <p class="small muted" style="margin-top: var(--space-3)">The first line is quoted from NVIDIA's documentation. The second is an illustrative allow line in the same format.</p>
 
@@ -1248,9 +1250,9 @@
           </summary>
           <div class="deeper-body">
             <p><strong>Landlock</strong> is a Linux security module that lets an unprivileged process restrict its own filesystem access and that of its children, irrevocably. OpenShell requires Landlock ABI version 3 or newer, which arrived in Linux 6.2; a <code>best_effort</code> policy starts anyway and logs a high-severity finding if the rules cannot be applied, while <code>hard_requirement</code> fails closed. Landlock also protects the sandbox's private channel and bootstrap files from the workload.</p>
-            <p><strong>seccomp user notification</strong> is the trick that makes the network path mediated rather than merely blocked. A seccomp filter on the workload pauses system calls that open TCP connections or send DNS queries and hands them to a supervising process. The sandbox process reads the calling executable from trusted <code>/proc</code> data and forwards the request to the Supervisor; when the Supervisor approves, the opened socket is passed back into the workload with the kernel's <code>SECCOMP_IOCTL_NOTIF_ADDFD</code> operation. The support matrix lists nested user-notification filters, atomic <code>ADDFD</code>, same-UID task-memory reads and loopback device binding as hard requirements, probed before the workload starts.</p>
+            <p><strong>seccomp user notification</strong> is the trick that makes the network path mediated rather than merely blocked. A seccomp filter on the workload pauses system calls that open TCP connections or send DNS queries and hands them to a supervising process. The sandbox process reads the calling executable from trusted <code>/proc</code> data and forwards the request to the Supervisor. The workload is handed a socket confined to the loopback device, injected with the kernel's <code>SECCOMP_IOCTL_NOTIF_ADDFD</code> operation; when the Supervisor approves, it opens the real connection and relays the traffic, so the workload never holds a socket to the outside. The support matrix lists nested user-notification filters, atomic <code>ADDFD</code>, same-UID task-memory reads and loopback device binding as hard requirements, probed before the workload starts.</p>
             <p><strong>Identity and capabilities.</strong> The workload runs as one non-root user with no Linux capabilities, and the policy schema accepts only UIDs from 1 upwards. <code>sudo</code> and setuid paths therefore have nothing to grant. This is the privilege-escalation defence; seccomp's role in OpenShell's documentation is network mediation and syscall filtering rather than a dedicated anti-escalation filter.</p>
-            <p><strong>Trust split.</strong> Trusted: Supervisor, Gateway, policy engine. Untrusted: the agent and the <code>openshell-sandbox</code> process beside it. The sandbox holds no gateway signing key, no gateway token and no provider credentials. The Supervisor dials into the workload over mutual TLS plus a sandbox JWT that the sandbox can verify but not mint; tokens and certificates are bound to one sandbox and one run, and restarting invalidates them. Only the same Supervisor process can reconnect; a new one cannot take over a running sandbox.</p>
+            <p><strong>Trust split.</strong> Trusted: Supervisor, Gateway, policy engine. Untrusted: the agent. The <code>openshell-sandbox</code> runtime shares the agent's side of the boundary, so it makes no policy decisions and holds no gateway signing key, no gateway token and no provider credentials. The Supervisor is the TLS client on the channel to the sandbox: TLS authenticates the sandbox, and the Supervisor presents a sandbox JWT that the sandbox can verify but not mint; tokens and certificates are bound to one sandbox and one run, and restarting invalidates them. The same Supervisor process can reconnect within a recovery window; in a shared Kubernetes supervisor pool the Gateway can authorise a replacement with a signed takeover grant.</p>
             <p><strong>What the Supervisor inspects.</strong> For endpoints declared with a request protocol, it terminates TLS and reads REST methods and paths, WebSocket upgrades and client text, GraphQL operation types and names, JSON-RPC and MCP methods and tool names. MCP tool <em>arguments</em> are not matched. An endpoint can opt out with <code>tls: skip</code>, in which case nothing above layer 4 is inspected.</p>
             <p><strong>Agent-proposed changes.</strong> With the policy advisor enabled, an agent that hits a denial can propose a narrow addition. The Gateway's policy prover formally verifies what the change would newly allow; new credentialed reach, new HTTP methods or metadata-endpoint access block auto-approval and queue the proposal for a human. The agent cannot approve its own request. The prover also ships as <code>openshell-prover</code> for checking policies in CI.</p>
           </div>
@@ -1258,7 +1260,7 @@
 
         <aside class="callout" style="margin-top: var(--space-6)">
           <h3>Stopping here is a legitimate design</h3>
-          <p>Everything in this section runs on a standard Linux server with no NVIDIA hardware. NVIDIA's own launch post describes Sentry as "an additional, independent layer" that organisations <em>can</em> run alongside OpenShell. If your threat model does not include an attacker gaining root on the host, OpenShell alone already gives you default-deny networking, credential isolation, protocol-aware policy and a complete audit trail.</p>
+          <p>Everything in this section runs on a standard Linux server with no NVIDIA hardware. NVIDIA's own launch post describes Sentry as "an additional, independent layer" that organisations <em>can</em> run alongside OpenShell. If your threat model does not include an attacker gaining root on the host, OpenShell alone already gives you default-deny networking, credential isolation, protocol-aware policy and an audit log you can export.</p>
         </aside>
       </div>
     </section>
@@ -1274,7 +1276,7 @@
         <div class="prose stack">
           <h3>What a DPU is</h3>
           <p>A data processing unit is a complete computer that lives on the network card. BlueField-4 pairs a 64-core Arm CPU of the Grace family with the ConnectX-9 network controller, has its own memory and runs its own operating system. It connects to the host over PCI Express and to the fabric at up to 800 Gb/s. NVIDIA's description of the product category is that a DPU exists to "offload, accelerate, and isolate infrastructure services from the host": networking, storage and security work that used to burn host CPU cycles moves onto the card.</p>
-          <p>The word that matters for this page is <em>isolate</em>. The DPU is a separate trust domain. The host sees it as a network device; it does not get a shell on it, cannot write to its memory, and cannot change its firewall rules. NVIDIA markets BlueField as "a hardware-isolated, host-independent security domain that operates outside the agent and host software it protects". That property existed before agents; Sentry is NVIDIA applying it to them. BlueField-4 was announced at GTC Washington in October 2025 and ships in Vera Rubin systems in 2026.</p>
+          <p>The word that matters for this page is <em>isolate</em>. The DPU is a separate trust domain. The host sees it as a network device; it does not get a shell on it, cannot write to its memory, and cannot change its firewall rules. That holds only in what NVIDIA's BlueField documentation calls Zero Trust (restricted) mode. In the default DPU mode the host is trusted and keeps a management interface to the card, so the mode is part of the kill switch. NVIDIA markets BlueField as "a hardware-isolated, host-independent security domain that operates outside the agent and host software it protects". That property existed before agents; Sentry is NVIDIA applying it to them. BlueField-4 was announced at GTC Washington in October 2025 and ships in Vera Rubin systems in 2026.</p>
         </div>
 
         <figure class="diagram-frame" aria-labelledby="fig-dpu-caption" style="margin-top: var(--space-6)">
@@ -1326,19 +1328,19 @@
         </figure>
 
         <div class="prose stack" style="margin-top: var(--space-7)">
-          <h3>Why "the path to the model is the control point"</h3>
+          <h3>Why "the path to the model (the brain) is the control point"</h3>
           <p>An agent cannot think locally. Every step in its loop is a round trip to a model: send the context, receive the next action. In a Vera Rubin system, NVIDIA says, each compute tray includes a BlueField-4 DPU "on the node's only path to the model". A proxy on that path therefore sees every decision the agent makes, as it is being made, in a place the agent cannot modify. NVIDIA's launch post calls it the "best observation point" and notes that with open models the reasoning is visible as well as the final tool call.</p>
           <p>Concretely, model traffic is proxied through DOCA Tower on the DPU. It terminates TLS using in-silicon acceleration, so the request to the model and the model's response are readable: the prompt, the tool calls the model asks for, and, where the model exposes them, its reasoning traces. Agent-to-agent (A2A) and MCP traffic are inspected the same way. This is what lets Sentry judge <em>what the agent is about to do</em> rather than only where packets are going, and judge it from outside the host.</p>
 
           <h3>Out-of-band enforcement built on DOCA</h3>
-          <p>DOCA is NVIDIA's software platform for programming BlueField. The 28 September press release says it gives Sentry the ability to "inspect agent requests and responses, provide attested telemetry, verify agent identity, and enforce zero-trust access policies" for data, tools, APIs and services. The 21 October technical post names the pieces:</p>
+          <p>DOCA is NVIDIA's software platform for programming BlueField. The 28 September press release says it gives Sentry the ability to "inspect agent requests and responses, provide attested telemetry, verify agent identity and enforce granular, zero-trust access policies" for data, tools, APIs and services. The 21 October technical post names the pieces:</p>
           <ul>
             <li><strong>DOCA Flow</strong>: a per-agent layer-4 firewall accelerated in silicon. It blocks connections to unauthorised destinations and forwards permitted traffic to DOCA Tower.</li>
             <li><strong>DOCA Tower</strong>: the layer-7 transparent proxy and AI security gateway, built on Envoy, with TLS termination, authorisation and policy evaluation in Open Policy Agent (OPA). NVIDIA states it is compatible with OpenShell policies, so the network rules an operator wrote for the Supervisor can be extended into the DPU.</li>
             <li><strong>DOCA Argus</strong>: agentless, real-time introspection of host memory from the DPU. It maps containers to pods and sandboxes to microVMs and tracks processes and libraries by hash, without running anything on the host.</li>
             <li><strong>Identity</strong>: DOCA Tower integrates with SPIFFE/SPIRE for verifiable workload identity. Identity says who is asking; authorisation policy says what that identity may do; Argus adds evidence about the execution environment.</li>
             <li><strong>Attested telemetry</strong>: in NVIDIA's words, "attestation provides verifiable evidence of telemetry's source and integrity". Records are produced in the DPU's trust domain and described as tamper-evident. Whether they are cryptographically signed, and against what root of trust, is not specified in the published material.</li>
-            <li><strong>Quarantine</strong>: when policy determines that an agent has moved outside its boundary, Sentry "quarantines and stops it in milliseconds". <span class="tag">NVIDIA claim</span> No benchmark, test conditions or definition of "stopped" have been published; the mechanism described is the DOCA Flow firewall dropping the agent's flows.</li>
+            <li><strong>Quarantine</strong>: when policy determines that an agent has moved outside its boundary, Sentry "quarantines and stops it in milliseconds". <span class="tag">NVIDIA claim</span> No benchmark, test conditions or definition of "stopped" have been published. NVIDIA names no mechanism beyond "BlueField-4 in-silicon enforcement capabilities" and response actions driven "through DOCA Tower"; that the firewall drops the agent's flows is this page's inference.</li>
           </ul>
           <p>"Out-of-band" here means two things. Enforcement does not depend on the host's cooperation: nothing on the host has to be running, honest or uncompromised for the DPU to drop a flow. And detection can run beside the traffic rather than inside the request path, so a slow classifier does not have to add latency to every model call.</p>
         </div>
@@ -1350,9 +1352,9 @@
             <span><span class="label">Go deeper</span> DOCA components, detection pipeline and what NVIDIA has not said</span>
           </summary>
           <div class="deeper-body">
-            <p><strong>Pipeline.</strong> NVIDIA's figures show DOCA Tower submitting inspected agent-to-model traffic, inline, to a "Specialized Module for Agent Misbehavior Detection"; harmful content is blocked at the proxy. In parallel, Morpheus, NVIDIA's GPU-accelerated security framework, runs graph-neural-network autoencoders over NetFlow for anomaly detection. Argus introspection, the policy engine and continuous runtime evaluation feed detections and response actions to a partner XDR platform. Argus-detected deviations are described as able to trigger "millisecond-scale in-silicon containment".</p>
+            <p><strong>Pipeline.</strong> NVIDIA's figures show DOCA Tower submitting inspected agent-to-model traffic, inline, to a "Specialized Module for Agent Misbehavior Detection"; harmful content is blocked at the proxy. Detections go to a partner XDR platform, which the figures draw as including NVIDIA Morpheus with a graph-neural-network autoencoder for NetFlow anomaly detection. Argus introspection, the policy engine and continuous runtime evaluation feed those detections, and the XDR platform can request response actions in return. Argus-detected deviations are described as able to trigger "millisecond-scale in-silicon containment".</p>
             <p><strong>Inspection scope.</strong> Requests and responses between agent and model, A2A and MCP traffic. Detection and redaction of personal data and secrets such as API keys, tokens and passwords. Classification of behaviour "using tool calls and available reasoning traces", inline or out of band. A planned plugin will expose agent communications for deeper analysis of reasoning traces.</p>
-            <p><strong>Policy evaluation.</strong> OPA on the DPU, which NVIDIA says can evaluate a request in under a millisecond depending on policy complexity. This is the only latency figure published.</p>
+            <p><strong>Policy evaluation.</strong> OPA on the DPU, which NVIDIA says can evaluate a request in under a millisecond depending on policy complexity. This was the only latency figure in the launch material. A 1 December 2026 NVIDIA post adds decision-model figures: about 55 ms per decision for the Gemma 4 31B model on Groq 3 LPX, against about 600 ms on a cybersecurity provider's GPU baseline. That measures detection, not quarantine.</p>
             <p><strong>Status.</strong> DOCA Flow, DOCA Argus and OVS-DOCA are available now for experimentation. NVIDIA Sentry itself has "planned availability early next year", that is early 2027. The 28 September post says that for organisations already on Vera systems with BlueField-4, enabling the protections is "just a software update". Treat both statements as forward-looking; NVIDIA's own release carries the usual when-and-if-available disclaimer.</p>
             <p><strong>Not stated anywhere in the published material:</strong> whether Sentry's software is or will be open source; how quarantine is defined and measured; end-to-end latency added by TLS termination and layer-7 inspection on the DPU; how certificate pinning in agent frameworks interacts with a transparent TLS proxy; who administers DPU policy in a hosted environment and how that is separated from host administration.</p>
           </div>
@@ -1396,16 +1398,16 @@
               <g data-step="1" data-lanes="agent supervisor" role="button" tabindex="0" aria-label="Stage 1: agent issues an action"
                  data-title="Agent issues an action"
                  data-note="The model has told the agent to do something: call a tool, fetch a page, or ask the model again. Inside the sandbox that is a system call, and seccomp hands it to the sandbox process, which forwards it with the calling binary's identity to the OpenShell Supervisor. There is no other way out of the sandbox."
-                 data-why="The agent runs as a non-root process with no Linux capabilities, under a Landlock ruleset and a seccomp filter it cannot remove. Its container has no network device, or its microVM guest has no NIC. Turning the fence off would require privileges the process does not have.">
+                 data-why="The agent runs as a non-root process with no Linux capabilities, under a Landlock ruleset and a seccomp filter it cannot remove. Its container has no network path except the Supervisor channel, or its microVM guest has no NIC. Turning the fence off would require privileges the process does not have.">
                 <line class="flow-ok" x1="127" y1="216" x2="127" y2="178" marker-end="url(#ah-ok)"/>
-                <rect class="calm-protocol-bg" x="136" y="189" width="44" height="16" rx="4"/>
-                <text class="calm-protocol" x="158" y="201">mTLS</text>
+                <rect class="calm-protocol-bg" x="140" y="189" width="36" height="16" rx="4"/>
+                <text class="calm-protocol" x="158" y="201">TLS</text>
                 <circle class="calm-step-bg" cx="52" cy="110" r="10"/><text class="calm-step" x="52" y="114">1</text>
               </g>
               <!-- Stage 2: supervisor -> DPU proxy -->
               <g data-step="2" data-lanes="supervisor dpu-proxy" role="button" tabindex="0" aria-label="Stage 2: supervisor policy check"
                  data-title="Supervisor policy check"
-                 data-note="The Supervisor evaluates the request against the sandbox's policy: host, port, binary, and for an inference or tool endpoint the method or tool name. A denial is logged and returned to the agent as a descriptive error. An allowed request is opened by the Supervisor with the bound credential inserted, and because the node's only path to the model runs through the BlueField-4, the connection physically leaves the host via the DPU."
+                 data-note="The Supervisor evaluates the request against the sandbox's policy: host, port, binary, and for an inference or tool endpoint the method or tool name. A denial is logged and returned to the agent as a descriptive error. An allowed request is opened by the Supervisor with the provider credential inserted, and because the node's only path to the model runs through the BlueField-4, the connection physically leaves the host via the DPU."
                  data-why="The Supervisor runs outside the workload, in its own container, pod or host process, and holds the credentials the agent never sees. The agent can only talk to it over the mutually authenticated Sandbox Protocol, and only to ask. If the channel drops, the sandbox freezes the agent rather than letting it proceed.">
                 <line class="flow-ok" x1="206" y1="142" x2="304" y2="142" marker-end="url(#ah-ok)"/>
                 <rect class="calm-protocol-bg" x="232" y="122" width="48" height="16" rx="4"/>
@@ -1416,7 +1418,7 @@
               <g data-step="3" data-lanes="dpu-proxy model" role="button" tabindex="0" aria-label="Stage 3: DPU proxy observes model traffic"
                  data-title="DPU proxy observes model traffic"
                  data-note="On the DPU, DOCA Flow checks the destination against a per-agent layer-4 firewall and forwards permitted traffic to DOCA Tower. Tower terminates TLS with in-silicon acceleration, verifies the agent's SPIFFE identity, evaluates OPA policy, and inspects the request and the response: the prompt, the tool calls the model asks for and, where available, its reasoning. Then it forwards the request to the model."
-                 data-why="The proxy runs on the DPU's own processor and operating system. The host sees the card as a PCIe device and has no shell, no memory write path and no management access to its rules. Nothing the agent does on the host, including gaining root, changes what the DPU inspects or enforces.">
+                 data-why="The proxy runs on the DPU's own processor and operating system. The host sees the card as a PCIe device and, with the DPU in Zero Trust mode, has no shell, no memory write path and no management access to its rules. Nothing the agent does on the host, including gaining root, changes what the DPU inspects or enforces.">
                 <line class="flow-ok" x1="462" y1="142" x2="556" y2="142" marker-end="url(#ah-ok)"/>
                 <rect class="calm-protocol-bg" x="486" y="122" width="48" height="16" rx="4"/>
                 <text class="calm-protocol" x="510" y="134">HTTPS</text>
@@ -1425,7 +1427,7 @@
               <!-- Stage 4: DPU proxy -> Sentry -->
               <g data-step="4" data-lanes="dpu-proxy sentry" role="button" tabindex="0" aria-label="Stage 4: anomaly or boundary violation detected"
                  data-title="Boundary violation detected"
-                 data-note="Sentry's detection runs beside the traffic: specialised models classify the tool calls and reasoning traces, the policy engine compares the request with the agent's delegated authority, DOCA Argus adds evidence from host memory about which processes and libraries are actually running. A tool call outside scope, a secret in the payload, an identity that does not match the sandbox, or a process that should not exist is a violation."
+                 data-note="Sentry's detection runs beside the traffic: specialised models, running on dedicated GPU-accelerated systems rather than on the DPU, classify the tool calls and reasoning traces, the policy engine compares the request with the agent's delegated authority, DOCA Argus adds evidence from host memory about which processes and libraries are actually running. A tool call outside scope, a secret in the payload, an identity that does not match the sandbox, or a process that should not exist is a violation."
                  data-why="Detection consumes the DPU's own view of the traffic and of host memory. The agent cannot edit the copy of the request the proxy saw, cannot forge a SPIFFE identity it was not issued, and cannot hide a process from an introspector that reads physical memory from outside the operating system.">
                 <line class="flow" x1="383" y1="178" x2="383" y2="216" marker-end="url(#ah-mut)"/>
                 <rect class="calm-protocol-bg" x="392" y="189" width="56" height="16" rx="4"/>
@@ -1435,8 +1437,8 @@
               <!-- Stage 5: Sentry quarantines agent -->
               <g data-step="5" data-lanes="sentry agent" role="button" tabindex="0" aria-label="Stage 5: Sentry quarantines the agent at the network level"
                  data-title="Sentry quarantines the agent"
-                 data-note="Sentry has the DPU firewall drop the agent's flows. The agent's next model call never leaves the node, so the loop that drives it stalls; tool and API calls are cut the same way. NVIDIA describes this as quarantining and stopping the agent in milliseconds, a claim for which no benchmark or definition has been published. The process on the host may still be running; what it has lost is every path to anything."
-                 data-why="The block is applied in the network card's data path, not on the host. Killing the Supervisor, stopping the host's log shipper or rewriting its routing tables does not restore connectivity, because the host was never in the enforcement path. The host could only regain access if the DPU were reprogrammed, and the host has no interface to do that.">
+                 data-note="Sentry cuts the agent's traffic on the DPU; NVIDIA does not name the component, and this page assumes the firewall drops the agent's flows. The agent's next model call never leaves the node, so the loop that drives it stalls; tool and API calls are cut the same way. NVIDIA describes this as quarantining and stopping the agent in milliseconds, a claim for which no benchmark or definition has been published. The process on the host may still be running; what it has lost is every path to anything."
+                 data-why="The block is applied in the network card's data path, not on the host. Killing the Supervisor, stopping the host's log shipper or rewriting its routing tables does not restore connectivity, because the host was never in the enforcement path. The host could only regain access if the DPU were reprogrammed, and in Zero Trust mode the host has no interface to do that.">
                 <line class="flow-bad" x1="304" y1="252" x2="206" y2="252" marker-end="url(#ah-bad)"/>
                 <rect class="calm-protocol-bg" x="218" y="232" width="74" height="16" rx="4"/>
                 <text class="calm-protocol" x="255" y="244">quarantine</text>
@@ -1514,7 +1516,7 @@
             <p class="walk-note" data-walk-note aria-live="polite">Press Walk through, or click any stage, to follow an agent's action from the sandbox to the quarantine record.</p>
             <p class="walk-why" data-walk-why hidden></p>
           </div>
-          <figcaption id="fig-kill-caption">CALM architecture of the kill switch: the agent's traffic to the model crosses from the host trust domain into the DPU trust domain, where the proxy, the detector and the firewall live. Quarantine (red) is applied on the DPU; the record leaves the node by the DPU's own path.</figcaption>
+          <figcaption id="fig-kill-caption">CALM architecture of the kill switch: the agent's traffic to the model crosses from the host trust domain into the DPU trust domain, where the proxy, the policy engine and the firewall live; the classifier models they consult run on dedicated GPU systems outside it. Quarantine (red) is applied on the DPU; the record leaves the node by the DPU's own path.</figcaption>
         </figure>
         <details class="calm-model">
           <summary>Read the kill switch as CALM JSON</summary>
@@ -1528,16 +1530,16 @@
     { "unique-id": "host-domain", "node-type": "network", "name": "Host trust domain", "description": "Vera CPU node: host OS, OpenShell runtime, agent sandboxes" },
     { "unique-id": "dpu-domain", "node-type": "network", "name": "DPU trust domain", "description": "BlueField-4 DPU on the NIC: own Arm cores, memory and OS, running DOCA and Sentry" },
     { "unique-id": "model-domain", "node-type": "network", "name": "Model serving", "description": "Inference on Vera Rubin, reached only through the DPU" },
-    { "unique-id": "agent", "node-type": "system", "name": "Agent sandbox", "description": "The agent plus OpenShell kernel controls: non-root, Landlock, seccomp, no network device" },
+    { "unique-id": "agent", "node-type": "system", "name": "Agent sandbox", "description": "The agent plus OpenShell kernel controls: non-root, Landlock, seccomp, no network path except the Supervisor" },
     { "unique-id": "supervisor", "node-type": "service", "name": "OpenShell Supervisor", "description": "Software enforcement point: evaluates policy, opens approved connections, inserts credentials" },
     { "unique-id": "dpu-proxy", "node-type": "service", "name": "DPU proxy", "description": "DOCA Flow per-agent layer-4 firewall and DOCA Tower layer-7 transparent proxy with TLS termination and OPA" },
-    { "unique-id": "sentry", "node-type": "service", "name": "NVIDIA Sentry", "description": "Detection and policy engine on the DPU: behaviour classifiers, SPIFFE identity, DOCA Argus host introspection" },
+    { "unique-id": "sentry", "node-type": "service", "name": "NVIDIA Sentry", "description": "Policy engine on the DPU: OPA policy, SPIFFE identity, DOCA Argus host introspection; behaviour classifiers are called on dedicated GPU-accelerated systems" },
     { "unique-id": "model", "node-type": "system", "name": "Model endpoint", "description": "The model the agent reasons with" },
     { "unique-id": "siem", "node-type": "database", "name": "XDR / SIEM", "description": "Security platform receiving attested, tamper-evident records" }
   ],
   "relationships": [
     {
-      "unique-id": "agent-to-supervisor", "description": "Intercepted action forwarded over the mutually authenticated Sandbox Protocol", "protocol": "mTLS",
+      "unique-id": "agent-to-supervisor", "description": "Intercepted action forwarded over the mutually authenticated Sandbox Protocol", "protocol": "TLS",
       "relationship-type": { "connects": { "source": { "node": "agent" }, "destination": { "node": "supervisor" } } }
     },
     {
@@ -1549,11 +1551,11 @@
       "relationship-type": { "connects": { "source": { "node": "dpu-proxy" }, "destination": { "node": "model" } } }
     },
     {
-      "unique-id": "dpu-proxy-to-sentry", "description": "Inspection events, identity and runtime evidence handed to the detection and policy engine inside the DPU",
+      "unique-id": "dpu-proxy-to-sentry", "description": "Inspection events, identity and runtime evidence handed to the policy engine inside the DPU, which calls classifier models on dedicated GPU systems",
       "relationship-type": { "connects": { "source": { "node": "dpu-proxy" }, "destination": { "node": "sentry" } } }
     },
     {
-      "unique-id": "sentry-quarantines-agent", "description": "Quarantine: Sentry has the DPU firewall drop the agent's flows; nothing on the host is asked",
+      "unique-id": "sentry-quarantines-agent", "description": "Quarantine: Sentry cuts the agent's flows on the DPU; nothing on the host is asked",
       "relationship-type": { "connects": { "source": { "node": "sentry" }, "destination": { "node": "agent" } } }
     },
     {
@@ -1581,7 +1583,7 @@
         { "relationship-unique-id": "supervisor-to-dpu-proxy", "sequence-number": 2, "description": "The Supervisor checks policy and opens the approved connection, which leaves the host through the DPU", "direction": "source-to-destination" },
         { "relationship-unique-id": "dpu-proxy-to-model", "sequence-number": 3, "description": "DOCA Flow admits the destination; DOCA Tower terminates TLS, inspects request and response and forwards to the model", "direction": "source-to-destination" },
         { "relationship-unique-id": "dpu-proxy-to-sentry", "sequence-number": 4, "description": "Sentry classifies tool calls and reasoning traces, checks identity and delegated authority, adds Argus evidence; a boundary violation is detected", "direction": "source-to-destination" },
-        { "relationship-unique-id": "sentry-quarantines-agent", "sequence-number": 5, "description": "Sentry has the DPU firewall drop the agent's flows; NVIDIA describes this as taking milliseconds", "direction": "source-to-destination" },
+        { "relationship-unique-id": "sentry-quarantines-agent", "sequence-number": 5, "description": "Sentry cuts the agent's flows on the DPU; NVIDIA describes this as taking milliseconds", "direction": "source-to-destination" },
         { "relationship-unique-id": "sentry-to-siem", "sequence-number": 6, "description": "A tamper-evident, attested record is emitted to the XDR or SIEM platform outside the host's reach", "direction": "source-to-destination" }
       ]
     }
@@ -1592,7 +1594,7 @@
 
         <aside class="callout thin" style="margin-top: var(--space-6)">
           <h3>Without a DPU, the same loop still closes, but on the host</h3>
-          <p>With OpenShell alone, stages 1 and 2 are unchanged and the Supervisor's denial <em>is</em> the kill switch: the connection never opens and the OCSF record is written by the Gateway. What you give up is stages 3 to 6 running somewhere the agent cannot reach. The next section is about exactly that difference.</p>
+          <p>With OpenShell alone, stages 1 and 2 are unchanged and the Supervisor's denial <em>is</em> the kill switch: the connection never opens and the Supervisor logs the denial as an OCSF event. What you give up is stages 3 to 6 running somewhere the agent cannot reach. The next section is about exactly that difference.</p>
         </aside>
       </div>
     </section>
@@ -1713,7 +1715,7 @@
 
         <div class="prose stack" style="margin-top: var(--space-6)">
           <h3>The honest limits</h3>
-          <p>Separation of trust domains is not a force field. The DPU sees what crosses the wire. An agent that encrypts its own payload inside an allowed TLS session that the proxy does not terminate can hide <em>content</em> from inspection, though not the destination, and the DPU can still cut the flow. If the DPU's own management plane is reachable from the host's network, that is a path back in; in NVIDIA's design the DPU is administered out-of-band, and that separation has to be kept in operations, not just in the diagram. And the DPU is itself software with a supply chain: DOCA, its OS and Sentry need patching like anything else.</p>
+          <p>Separation of trust domains is not a force field. The DPU sees what crosses the wire. An agent that encrypts its own payload inside an allowed TLS session that the proxy does not terminate can hide <em>content</em> from inspection, though not the destination, and the DPU can still cut the flow. If the DPU's own management plane is reachable from the host's network, that is a path back in; in NVIDIA's design the DPU is administered out-of-band, and that separation has to be kept in operations, not just in the diagram. And the DPU is itself software with a supply chain: DOCA, its OS and Sentry need patching like anything else. The behaviour classifiers are not on the DPU either: NVIDIA says they run "locally or remotely on dedicated GPU-accelerated systems", and those systems need the same separation from the agent's host.</p>
         </div>
       </div>
     </section>
@@ -1742,7 +1744,7 @@
                 <th scope="row">Isolation level</th>
                 <td>Process isolation with namespaces and cgroups on a shared kernel. One kernel bug away from the host.</td>
                 <td>A user-space kernel (gVisor) or a dedicated guest kernel under a hypervisor (Firecracker, libkrun, Kata). Much smaller host attack surface.</td>
-                <td>Process-level kernel controls inside whatever backend you choose: Landlock paths, seccomp, non-root with no capabilities, no network device. Backends include Docker, Podman, Kubernetes and a libkrun microVM.</td>
+                <td>Process-level kernel controls inside whatever backend you choose: Landlock paths, seccomp, non-root with no capabilities, no network path except through the Supervisor. Backends include Docker, Podman, Kubernetes and a libkrun microVM.</td>
                 <td>Everything in OpenShell, plus an enforcement and observation point in a separate hardware trust domain that survives host compromise.</td>
               </tr>
               <tr>
@@ -1756,7 +1758,7 @@
                 <th scope="row">Audit trail</th>
                 <td>Whatever the application logs, plus runtime events. Nothing about intent.</td>
                 <td>Syscall traces are possible but voluminous and not agent-semantic.</td>
-                <td>OCSF 1.8.0 events for every allow and deny: verdict, binary and PID, destination, policy, engine, reason. Retained by the Gateway outside the sandbox.</td>
+                <td>OCSF 1.8.0 events for every allow and deny: verdict, binary and PID, destination, policy, engine, reason. Written outside the sandbox; durable only if exported.</td>
                 <td>OpenShell's trail plus attested, tamper-evident records produced on the DPU and exported to XDR or SIEM, outside the host's reach.</td>
               </tr>
               <tr>
@@ -1764,13 +1766,13 @@
                 <td><span class="yn no"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>No</span></td>
                 <td><span class="yn no"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>No</span></td>
                 <td><span class="yn no"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>No</span><span class="note">The cut-off is software on the host: a Supervisor denial, and a freeze if the Supervisor disconnects. Strong until the host is owned.</span></td>
-                <td><span class="yn ok"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span><span class="note">Quarantine applied by DOCA Flow in the NIC's data path. "Milliseconds" is NVIDIA's claim, not a published benchmark.</span></td>
+                <td><span class="yn ok"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span><span class="note">Quarantine applied on the DPU, in the NIC's data path. "Milliseconds" is NVIDIA's claim, not a published benchmark.</span></td>
               </tr>
               <tr>
                 <th scope="row">Cost and availability</th>
                 <td>Free. Everywhere.</td>
-                <td>Free and open source (gVisor and Firecracker are Apache 2.0). Needs KVM or an equivalent hypervisor; some GPU and device pass-through friction.</td>
-                <td>Free, Apache 2.0. Linux x86_64 or arm64 with Landlock ABI 3 (kernel 6.2+) and the required seccomp features; Docker 28+, Podman 5, Kubernetes 1.29+ or the libkrun microVM driver; macOS on Apple Silicon via Docker Desktop. Pre-1.0 (v0.1.5).</td>
+                <td>Free and open source (gVisor and Firecracker are Apache 2.0). MicroVMs need KVM or an equivalent hypervisor; gVisor does not. Some GPU and device pass-through friction.</td>
+                <td>Free, Apache 2.0. Linux x86_64 or arm64 with Landlock ABI 3 (kernel 6.2+) and the required seccomp features; Docker 28+, Podman 5, Kubernetes (1.33 tested) or the libkrun microVM driver; macOS on Apple Silicon via Docker Desktop. Pre-1.0 (v0.1.14).</td>
                 <td>Requires BlueField-4 DPUs, shipping in Vera and Vera Rubin systems. Reference system design; NVIDIA gives Sentry's planned availability as early 2027. Pricing and licensing of Sentry are unpublished.</td>
               </tr>
             </tbody>
@@ -1796,7 +1798,7 @@
           </div>
           <div class="prose stack">
             <h3>What it requires</h3>
-            <p><strong>OpenShell alone.</strong> Linux on x86_64 or arm64 (Debian and Ubuntu are the documented hosts) with a kernel that has Landlock ABI 3 or newer, which means 6.2+, and the specific seccomp user-notification features the sandbox probes for at start. Disabled Landlock or blocked seccomp operations make a launch fail closed. Docker Engine 28+, Podman 5.x, Kubernetes 1.29+ with a CNI that enforces NetworkPolicy, or the libkrun microVM driver (KVM on Linux). macOS on Apple Silicon via Docker Desktop; Windows via WSL 2 is experimental. No GPU is needed for the runtime itself.</p>
+            <p><strong>OpenShell alone.</strong> Linux on x86_64 or arm64 (Debian and Ubuntu are the documented hosts) with a kernel that has Landlock ABI 3 or newer, which means 6.2+, and the specific seccomp user-notification features the sandbox probes for at start. Disabled Landlock or blocked seccomp operations make a launch fail closed. Docker Engine 28+, Podman 5.x, Kubernetes with a CNI that enforces NetworkPolicy (1.33 is the minimum tested version; older clusters are untested), or the libkrun microVM driver (KVM on Linux). macOS on Apple Silicon via Docker Desktop; Windows via WSL 2 is experimental. No GPU is needed for the runtime itself.</p>
             <p><strong>Sentry.</strong> BlueField-4 DPUs, which NVIDIA positions in Vera systems and specifically Vera Rubin compute trays, with DOCA. NVIDIA's statements: on systems that already have Vera and BlueField-4, enabling the protections is "just a software update"; Sentry's planned availability is early 2027.</p>
           </div>
         </div>
@@ -1805,7 +1807,7 @@
         <div class="cards cards-2">
           <article class="card">
             <h3>Where does the telemetry go?</h3>
-            <p>OpenShell's OCSF events live in the Gateway. Sentry's records go to "XDR and SIEM platforms and security data lakes". Both assume you have a pipeline to receive them, storage sized for per-request events from every agent, and a retention policy. OCSF helps: it is the schema Amazon Security Lake, Splunk and others already ingest.</p>
+            <p>OpenShell's Gateway keeps only the latest 2,000 log lines per sandbox, in memory; anything you need to keep has to be exported, from the Supervisor's output or as OCSF events over OTLP. Sentry's records go to "XDR and SIEM platforms and security data lakes". Both assume you have a pipeline to receive them, storage sized for per-request events from every agent, and a retention policy. OCSF helps: it is the schema Amazon Security Lake, Splunk and others already ingest.</p>
           </article>
           <article class="card">
             <h3>SIEM and SOC integration</h3>
@@ -1813,7 +1815,7 @@
           </article>
           <article class="card">
             <h3>DPU data-path overhead</h3>
-            <p>TLS termination and layer-7 inspection of every model call is real work. NVIDIA says enforcement runs at line speed, OPA evaluates in under a millisecond, and claims "up to 20 percent higher agent capacity" with Sentry, without publishing comparison configurations. Measure added latency per model call in your own environment before committing.</p>
+            <p>TLS termination and layer-7 inspection of every model call is real work. NVIDIA says enforcement runs at line speed, OPA evaluates in under a millisecond and Sentry "boosts agent capacity by up to 20%", without publishing comparison configurations. Measure added latency per model call in your own environment before committing.</p>
           </article>
           <article class="card">
             <h3>TLS interception and pinning</h3>
@@ -1870,7 +1872,7 @@
           <dd>Data processing unit. A full computer on the network card that offloads, accelerates and isolates networking, storage and security work from the host, and forms a separate trust domain.</dd>
 
           <dt>Gateway (OpenShell)</dt>
-          <dd>The control plane: sandbox state, policy, credential providers, token signing, the audit log and the policy prover.</dd>
+          <dd>The control plane: sandbox state, policy, credential providers, token signing, a short in-memory log buffer and the policy prover.</dd>
 
           <dt>Landlock</dt>
           <dd>A Linux security module that lets a process restrict its own and its children's filesystem access to a declared set of paths, irrevocably. OpenShell needs Landlock ABI 3 (kernel 6.2 or newer).</dd>
@@ -1894,7 +1896,7 @@
           <dd>Text placed in content an agent reads (a web page, an issue, an email) that the model follows as if it were an instruction from its operator.</dd>
 
           <dt>Quarantine</dt>
-          <dd>Cutting an agent off at the network so its traffic cannot leave the node. In Sentry this is done by the DPU firewall; the host process may still be running, but it can reach nothing.</dd>
+          <dd>Cutting an agent off at the network so its traffic cannot leave the node. In Sentry this is done on the DPU; the host process may still be running, but it can reach nothing.</dd>
 
           <dt>Sandbox escape</dt>
           <dd>Any effect outside the boundary the operator intended. For agents, usually not a kernel exploit but a legitimate tool used for an unintended purpose.</dd>
@@ -1948,7 +1950,7 @@
               <label><input type="radio" name="q2" value="c"> The Supervisor, running outside the sandbox, evaluating the request the sandbox process forwards to it.</label>
               <label><input type="radio" name="q2" value="d"> iptables rules inside the sandbox's network namespace.</label>
             </div>
-            <p class="feedback" aria-live="polite" data-explain="The sandbox process reports what the agent is attempting; the Supervisor decides, opens the real connection and inserts credentials. The Gateway holds policy and records but is not in the per-request path; a sandbox has no network device for iptables to filter."></p>
+            <p class="feedback" aria-live="polite" data-explain="The sandbox process reports what the agent is attempting; the Supervisor decides, opens the real connection and inserts credentials. The Gateway holds policy and records but is not in the per-request path; a sandbox has no network path of its own for iptables to filter."></p>
           </fieldset>
 
           <fieldset data-answer="b">
@@ -1959,11 +1961,11 @@
               <label><input type="radio" name="q3" value="c"> Blocks outbound network connections not in the policy.</label>
               <label><input type="radio" name="q3" value="d"> Pins the agent to a single CPU core.</label>
             </div>
-            <p class="feedback" aria-live="polite" data-explain="Landlock is the filesystem control: unlisted paths are inaccessible. Network mediation is seccomp user notification plus the Supervisor, and the outer fence is the container or VM having no network device."></p>
+            <p class="feedback" aria-live="polite" data-explain="Landlock is the filesystem control: unlisted paths are inaccessible. Network mediation is seccomp user notification plus the Supervisor, and the outer fence is the container or VM having no network path except the Supervisor channel."></p>
           </fieldset>
 
           <fieldset data-answer="b">
-            <legend><span class="q-num">Q4</span>Why does NVIDIA call the path to the model "the control point"?</legend>
+            <legend><span class="q-num">Q4</span>Why does NVIDIA call the path to the model the control point?</legend>
             <div class="options">
               <label><input type="radio" name="q4" value="a"> Because GPUs are faster than CPUs at evaluating policy.</label>
               <label><input type="radio" name="q4" value="b"> Because every step an agent takes requires a round trip to the model, so a proxy on that path sees each reasoning-to-action cycle without trusting the host.</label>
@@ -2010,7 +2012,7 @@
         <div class="section-head">
           <span class="section-num">11 &middot; Further reading</span>
           <h2 id="reading-title">Primary sources</h2>
-          <p>Official NVIDIA domains only. Every link is labelled "verify current URL": these were resolved on 25 October 2026 and NVIDIA reorganises its sites; if one fails, search the domain for the title.</p>
+          <p>Official NVIDIA domains, plus the OpenShell project's own repository on GitHub and the CNCF's announcement of its move. Every link is labelled "verify current URL": these were resolved on 25 December 2026 and NVIDIA reorganises its sites; if one fails, search the domain for the title.</p>
         </div>
         <ul class="reading">
           <li>
@@ -2032,21 +2034,39 @@
             <span class="url">developer.nvidia.com/blog</span>
           </li>
           <li>
+            <a href="https://nvidianews.nvidia.com/news/openshell-reference-architecture" rel="noopener noreferrer" target="_blank">NVIDIA press release, 21 October 2026: "NVIDIA Launches OpenShell Reference Architecture for Safe AI Agents"
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">The GTC Berlin announcement: Vera Rubin for inference, Vera CPUs for agents and BlueField-4 running Sentry in one reference architecture, the "up to 20%" agent-capacity claim and the security partners named on this page. <span class="tag">verify current URL</span></span>
+            <span class="url">nvidianews.nvidia.com</span>
+          </li>
+          <li>
             <a href="https://developer.nvidia.com/blog/inside-nvidia-sentry-secure-ai-agents-at-runtime/" rel="noopener noreferrer" target="_blank">NVIDIA Technical Blog, 21 October 2026: "Inside NVIDIA Sentry: Secure AI Agents at Runtime"
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
             <span class="note">The DOCA components (Flow, Tower, Argus), SPIFFE identity, attested and tamper-evident records, the detection pipeline and Sentry's planned availability. Published with the GTC Berlin reference architecture. <span class="tag">verify current URL</span></span>
             <span class="url">developer.nvidia.com/blog</span>
           </li>
           <li>
-            <a href="https://github.com/NVIDIA/OpenShell" rel="noopener noreferrer" target="_blank">OpenShell on GitHub: NVIDIA/OpenShell
+            <a href="https://developer.nvidia.com/blog/reduce-decision-model-latency-for-agent-security-with-nvidia-groq-3-lpx/" rel="noopener noreferrer" target="_blank">NVIDIA Technical Blog, 1 December 2026: "Reduce Decision-Model Latency for Agent Security with NVIDIA Groq 3 LPX"
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
-            <span class="note">Source, Apache 2.0 licence, quickstart, examples and SDKs. Latest release v0.1.5 at the time of writing. <span class="tag">verify current URL</span></span>
-            <span class="url">github.com/NVIDIA/OpenShell</span>
+            <span class="note">The decision-model latency figures quoted in the Layer 2 section: about 55 ms per decision for Gemma 4 31B on Groq 3 LPX, against about 600 ms on a GPU baseline. <span class="tag">verify current URL</span></span>
+            <span class="url">developer.nvidia.com/blog</span>
+          </li>
+          <li>
+            <a href="https://www.cncf.io/blog/2026/11/10/welcoming-openshell-to-the-cncf-open-governance-to-secure-agentic-ai/" rel="noopener noreferrer" target="_blank">CNCF blog, 10 November 2026: "Welcoming OpenShell to the CNCF: Open Governance to Secure Agentic AI"
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">OpenShell accepted as a CNCF Sandbox project, the move to the ai-openshell GitHub organisation and the plan to adopt Cedar as the policy language. <span class="tag">verify current URL</span></span>
+            <span class="url">cncf.io/blog</span>
+          </li>
+          <li>
+            <a href="https://github.com/ai-openshell/openshell" rel="noopener noreferrer" target="_blank">OpenShell on GitHub: ai-openshell/openshell
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">Source, Apache 2.0 licence, quickstart, examples and SDKs. A CNCF Sandbox project since 10 November 2026; the old NVIDIA/OpenShell address redirects here. Latest release v0.1.14 at the time of writing. <span class="tag">verify current URL</span></span>
+            <span class="url">github.com/ai-openshell/openshell</span>
           </li>
           <li>
             <a href="https://docs.nvidia.com/openshell/latest/" rel="noopener noreferrer" target="_blank">OpenShell documentation
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
-            <span class="note">The pages this explainer leans on: About &rsaquo; Architecture (trust split, kernel mechanisms, backends), About &rsaquo; Support Matrix (kernel and runtime requirements), How it works &rsaquo; Policies &rsaquo; Schema (every field in the YAML above), Observability &rsaquo; Logging (OCSF events). <span class="tag">verify current URL</span></span>
+            <span class="note">The pages this explainer leans on: About &rsaquo; Architecture (trust split, kernel mechanisms, backends), About &rsaquo; Support Matrix (kernel and runtime requirements), How it works &rsaquo; Policies &rsaquo; Schema (every field in the YAML above), Observability &rsaquo; Logs and OCSF Events (log format and retention). <span class="tag">verify current URL</span></span>
             <span class="url">docs.nvidia.com/openshell</span>
           </li>
           <li>
@@ -2060,6 +2080,12 @@
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
             <span class="note">What a DPU is in NVIDIA's words, the "hardware-isolated, host-independent security domain" positioning, the 800 Gb/s figure and the BlueField-4 datasheet link. DOCA is documented at developer.nvidia.com/networking/doca. <span class="tag">verify current URL</span></span>
             <span class="url">nvidia.com &middot; developer.nvidia.com</span>
+          </li>
+          <li>
+            <a href="https://docs.nvidia.com/doca/sdk/bluefield-modes-of-operation/index.html" rel="noopener noreferrer" target="_blank">NVIDIA DOCA documentation: BlueField Modes of Operation
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+            <span class="note">NIC, DPU and Zero Trust (restricted) modes, and what the host can still do to the card in each. Its examples cover BlueField-2 and BlueField-3; it does not name BlueField-4, and the Sentry sources listed here do not say which mode Sentry assumes. <span class="tag">verify current URL</span></span>
+            <span class="url">docs.nvidia.com/doca</span>
           </li>
         </ul>
       </div>
